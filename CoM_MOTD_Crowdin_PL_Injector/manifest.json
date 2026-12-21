@@ -5,7 +5,11 @@
   "description": "Shows the Polish text and plays the Polish voice line (with its speaker) from your local Archolos install in the Crowdin editor.",
   "content_scripts": [
     {
-      "matches": ["https://crowdin.com/editor/the-chronicles-of-myrtana/*"],
+      "matches": [
+        "https://crowdin.com/editor/the-chronicles-of-myrtana/*",
+        "https://crowdin.com/translate/the-chronicles-of-myrtana/*",
+        "https://crowdin.com/proofread/the-chronicles-of-myrtana/*"
+      ],
       "js": [
         "src/util.js",
         "src/messages.js",
