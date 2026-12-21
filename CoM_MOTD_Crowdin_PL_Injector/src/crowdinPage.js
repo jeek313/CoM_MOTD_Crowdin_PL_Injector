@@ -13,6 +13,7 @@
       // The player sits right above the "CONTEXT / REQUEST" header, under the English source text.
       contextHeader: '#translation_container .editor-current-translation-source > .context_separator',
       sourceText: '#translation_container .editor-current-translation-source > .editor-source-container',
+      sourcePhrase: '#source_phrase_container',
       anchor: '#translation_container',
     },
     sideBySide: {
@@ -21,11 +22,15 @@
       row: '.proofread-string-wrapper',
       key: '.source-string-key',
       phrase: '[id^="phrase_"]',
+      sourceText: '.source-string-container',
     },
     otherLanguages: {
       toggler: '#all-languages-toggler',
     },
   };
+
+  // A glossary term Crowdin marked in the English source (not the copies the player makes of them).
+  const TERM_MARK = '.term_item[data-term-uid]:not([data-com-motd-copy])';
 
   const POLISH = 'Polish';
 
@@ -84,6 +89,30 @@
     return null;
   }
 
+  function sourceElement(doc, view) {
+    if (view === 'comfortable') return doc.querySelector(SELECTORS.comfortable.sourcePhrase);
+    if (view === 'side-by-side') {
+      const sel = SELECTORS.sideBySide;
+      const cell = doc.querySelector(sel.selectedCell);
+      const row = cell && cell.closest(sel.row);
+      return row ? row.querySelector(sel.sourceText) : null;
+    }
+    return null;
+  }
+
+  /** The glossary terms Crowdin marked in the current English source: [{text, uid, attrs: [[name, value]…]}]. */
+  function readSourceTerms(doc) {
+    const src = sourceElement(doc, detectView(doc));
+    if (!src) return [];
+    const terms = [];
+    for (const mark of Array.from(src.querySelectorAll(TERM_MARK))) {
+      const t = text(mark);
+      if (!t) continue;
+      terms.push({ text: t, uid: mark.getAttribute('data-term-uid'), attrs: Array.from(mark.attributes, a => [a.name, a.value]) });
+    }
+    return terms;
+  }
+
   /** "text…\nLanguage" (the innerText of one "Other languages" item) -> {text, language} */
   function parseLanguageItem(itemText) {
     const lines = String(itemText || '').split('\n').map(l => l.trimEnd());
@@ -124,7 +153,10 @@
     return () => observer.disconnect();
   }
 
-  const api = { SELECTORS, detectView, readCurrentString, findAnchor, parseLanguageItem, pickPolish, readPolishFromDom, observeEditor };
+  const api = {
+    SELECTORS, TERM_MARK, detectView, readCurrentString, findAnchor, readSourceTerms,
+    parseLanguageItem, pickPolish, readPolishFromDom, observeEditor,
+  };
   NS.crowdinPage = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);

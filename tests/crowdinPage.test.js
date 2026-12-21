@@ -57,3 +57,37 @@ test('side-by-side: right above the selected row\'s key (its context)', () => {
 test('side-by-side without a selected row: no anchor', () => {
   assert.equal(page.findAnchor(fakeDoc({}), 'side-by-side'), null);
 });
+
+// A term mark as Crowdin renders it: <span class="term_item" data-term-uid="…" translation="…">Albyn</span>
+const termNode = (textContent, attrs) => ({
+  textContent,
+  attributes: Object.entries(attrs).map(([name, value]) => ({ name, value })),
+  getAttribute: name => (name in attrs ? attrs[name] : null),
+});
+const source = nodes => ({ querySelectorAll: s => (s === page.TERM_MARK ? nodes : []) });
+const albyn = termNode(' Albyn ', { class: 'term_item empty_term', 'data-term-uid': 'u1', translation: '' });
+
+test('readSourceTerms: comfortable reads the marks in the English source', () => {
+  const doc = fakeDoc({ [C.marker]: {}, [C.sourcePhrase]: source([albyn, termNode('  ', { 'data-term-uid': 'u2' })]) });
+  assert.deepEqual(page.readSourceTerms(doc), [{
+    text: 'Albyn', uid: 'u1', attrs: [['class', 'term_item empty_term'], ['data-term-uid', 'u1'], ['translation', '']],
+  }]);
+});
+
+test('readSourceTerms: side-by-side reads the selected row\'s source only', () => {
+  const row = { querySelector: s => (s === S.sourceText ? source([albyn]) : null) };
+  const cell = { closest: s => (s === S.row ? row : null) };
+  const doc = fakeDoc({ [S.marker]: {}, [S.selectedCell]: cell });
+  assert.deepEqual(page.readSourceTerms(doc).map(t => t.uid), ['u1']);
+});
+
+test('readSourceTerms: nothing to read gives no terms', () => {
+  assert.deepEqual(page.readSourceTerms(fakeDoc({})), []);
+  assert.deepEqual(page.readSourceTerms(fakeDoc({ [C.marker]: {} })), []);
+  assert.deepEqual(page.readSourceTerms(fakeDoc({ [S.marker]: {} })), []);
+});
+
+test('the mark selector skips the player\'s own copies', () => {
+  assert.match(page.TERM_MARK, /\.term_item/);
+  assert.match(page.TERM_MARK, /:not\(\[data-com-motd-copy\]\)/);
+});

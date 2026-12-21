@@ -1,11 +1,14 @@
 // The player box: Polish line, play/pause, seek bar, time, voice switcher, file name, status.
 // Lives in a shadow root so Crowdin's CSS and ours never mix. Controls never take focus,
 // so typing in Crowdin's translation box is never interrupted.
+// The one exception is the Polish text: it stays in the page (slotted into the box), so glossary terms
+// marked in it get Crowdin's own styling and hover card, as in the English line.
 (function (root) {
   'use strict';
   const NS = (root.CoMPL = root.CoMPL || {});
   const util = NS.util || require('./util.js');
   const messages = NS.messages || require('./messages.js');
+  const termMarks = NS.termMarks || require('./termMarks.js');
 
   const HOST_ID = 'com-motd-pl-injector';
 
@@ -99,10 +102,16 @@
     const style = el(doc, 'style', null, CSS);
     const box = el(doc, 'div', 'box');
 
-    // Polish line
+    // Polish line: the text itself lives in the page (plPage), shown through a slot.
     const pl = el(doc, 'div', 'pl');
-    const plText = el(doc, 'span', 'pl-text dim', 'Loading Polish text…');
+    const plText = el(doc, 'span', 'pl-text dim');
+    const slot = el(doc, 'slot');
+    slot.name = 'pl';
+    plText.append(slot);
     pl.append(el(doc, 'span', 'pl-label', 'PL'), plText);
+    const plPage = el(doc, 'span', null, 'Loading Polish text…');
+    plPage.slot = 'pl';
+    host.append(plPage);
 
     // Controls: play, bar, time, voice switcher
     const controls = el(doc, 'div', 'controls');
@@ -182,19 +191,44 @@
     doc.addEventListener('mouseup', () => { dragging = false; }, true);
 
     let line = null;
+    let polish = { text: null, state: 'loading' };
+    let terms = [];
+
+    /** A copy of one of Crowdin's term marks around the matching Polish word(s). */
+    function termCopy(segment) {
+      const span = doc.createElement('span');
+      for (const [name, value] of segment.term.attrs) {
+        try { span.setAttribute(name, value); } catch (_) { /* skip a name the DOM won't take */ }
+      }
+      span.setAttribute('data-com-motd-copy', '');
+      span.textContent = segment.text;
+      return span;
+    }
+
+    function renderPolish() {
+      const ok = polish.state === 'ok' && !!polish.text;
+      plText.classList.toggle('dim', !ok);
+      if (!ok) {
+        plPage.textContent = polish.state === 'loading' ? 'Loading Polish text…' : messages.POLISH_UNAVAILABLE;
+        return;
+      }
+      plPage.replaceChildren(...termMarks.segments(polish.text, terms)
+        .map(s => (s.term ? termCopy(s) : doc.createTextNode(s.text))));
+    }
 
     const ui = {
       host,
       fileInput,
 
       setPolish(text, state) {
-        if (state === 'ok' && text) {
-          plText.textContent = text;
-          plText.classList.remove('dim');
-        } else {
-          plText.textContent = state === 'loading' ? 'Loading Polish text…' : messages.POLISH_UNAVAILABLE;
-          plText.classList.add('dim');
-        }
+        polish = { text, state };
+        renderPolish();
+      },
+
+      /** Glossary terms Crowdin marked in the English line, to mark in the Polish line too. */
+      setTerms(next) {
+        terms = next || [];
+        renderPolish();
       },
 
       setLine(next) {

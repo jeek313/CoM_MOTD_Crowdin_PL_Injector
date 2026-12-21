@@ -33,6 +33,7 @@
   let entries = [];
   let currentEntry = null;
   let lastAnchorParent = null;
+  let termsSeen = '';        // the English line's glossary marks last passed to the player
 
   const ui = playerUi.createPlayerUi(doc, { onToggle, onSeek, onVoiceStep, onVoicePick, onAction });
 
@@ -262,6 +263,10 @@
       current = { key: cur.key, stringId: cur.stringId };
       onStringChanged();
     }
+    // Crowdin marks glossary terms once its glossary has loaded, often after the string shows.
+    const terms = crowdinPage.readSourceTerms(doc);
+    const seen = terms.map(t => `${t.uid}:${t.text}`).join('|');
+    if (seen !== termsSeen) { termsSeen = seen; ui.setTerms(terms); }
   }
 
   // ---------- start ----------

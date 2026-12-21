@@ -21,6 +21,7 @@
         "src/polishText.js",
         "src/playback.js",
         "src/crowdinPage.js",
+        "src/termMarks.js",
         "src/playerUi.js",
         "src/main.js"
       ],
