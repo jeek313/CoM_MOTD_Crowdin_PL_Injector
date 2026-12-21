@@ -15,6 +15,7 @@
         "src/messages.js",
         "src/vdf.js",
         "src/wav.js",
+        "src/audio.js",
         "src/voiceIndex.js",
         "src/speakers.js",
         "src/gameFolder.js",

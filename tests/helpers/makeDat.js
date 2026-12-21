@@ -72,6 +72,8 @@ function createDatBuilder() {
 /**
  * A small world: Marvin (hero, voice 15), Petra (dialog NPC "Fredrik", voice 40),
  * Albyn and two townsmen sharing voice 18, and one dialog exercising every speaker path.
+ * Albyn's voice is set through a named constant (voice = VOICE_CEZARY_ZAK;), as in the game since its
+ * December 2026 update; the others use a plain number, as before.
  */
 function buildScenario() {
   const b = createDatBuilder();
@@ -88,18 +90,21 @@ function buildScenario() {
   const OTHER = b.sym({ name: 'OTHER', type: t.INSTANCE, parent: C_NPC });
   const NPC_DEFAULT = b.sym({ name: 'NPC_DEFAULT', type: t.PROTOTYPE, parent: C_NPC });
 
+  const VOICE_CEZARY_ZAK = b.sym({ name: 'VOICE_CEZARY_ZAK', type: t.INT, flags: f.CONST, value: [18] });
+  /** @param voice  a number, or {constant: symbol index} */
   const npc = (name, display, voice) => {
     const i = b.sym({ name, type: t.INSTANCE, flags: f.CONST, parent: NPC_DEFAULT });
     b.begin(i);
     b.op(o.PUSHV, b.literal(display)); b.op(o.PUSHV, NPC_NAME); b.op(o.MOVS);
-    b.op(o.PUSHI, voice); b.op(o.PUSHV, NPC_VOICE); b.op(o.MOVI);
+    if (typeof voice === 'number') b.op(o.PUSHI, voice); else b.op(o.PUSHV, voice.constant);
+    b.op(o.PUSHV, NPC_VOICE); b.op(o.MOVI);
     b.op(o.RSR);
     return i;
   };
   b.begin(NPC_DEFAULT); b.op(o.RSR);
   const HERO = npc('PC_HERO', 'Marvin', 15);
   const PETRA = npc('NONE_6252_FREDRIK', 'Petra', 40);
-  const ALBYN = npc('NONE_2_ALBYN', 'Albyn', 18);
+  const ALBYN = npc('NONE_2_ALBYN', 'Albyn', { constant: VOICE_CEZARY_ZAK });
   npc('NONE_3_TOWNSMAN', 'Měšťan', 18);
   npc('NONE_4_TOWNSMAN', 'Měšťan', 18);
   // Developer test characters that share the hero's voice.

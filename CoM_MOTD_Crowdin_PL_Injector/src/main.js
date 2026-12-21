@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const NS = root.CoMPL;
-  const { util, gameFolder, voiceIndex, wav, polishText, playback, crowdinPage, playerUi, messages, speakers } = NS;
+  const { util, gameFolder, voiceIndex, audio, polishText, playback, crowdinPage, playerUi, messages, speakers } = NS;
   const doc = root.document;
   const LOG = '[CoM_MOTD_Crowdin_PL_Injector]';
   const LAST_VOICE_KEY = 'CoM_MOTD_PL.lastVoice';
@@ -225,7 +225,7 @@
     try {
       const bytes = await voiceIndex.readEntry(entry);
       if (!audioGuard.isCurrent(token)) return;
-      const decoded = wav.decodeWav(bytes);
+      const decoded = await audio.decodeAudio(bytes);
       if (!audioGuard.isCurrent(token)) return;
       engine.load(decoded);
       ui.setTime(0, engine.duration);

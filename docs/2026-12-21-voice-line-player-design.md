@@ -65,6 +65,7 @@ Above the controls, the player shows the **Polish text** of the string for refer
   - Entries, 80 bytes each, starting at rootOffset: a 64-byte name (ASCII, space-padded), then uint32 offset, size, type and attributes. Type bit `0x80000000` marks a directory; `0x40000000` marks the last entry in a directory. File data sits at an absolute offset in the archive.
   - About 8,480 entries per speech archive and 51,399 audio files in total (32,450 `DIA_`, 18,026 `SVM_`, plus `TRIA_`, `INFO_` and others).
 - The audio is RIFF/WAVE with format tag `0x0011` (IMA ADPCM), 4-bit, mono, 44.1 kHz. Browsers can't play this, so it is decoded in JavaScript. Only about 22 files per archive were sampled, so the decoder should also handle plain PCM (tag 1) and fail gracefully on anything else.
+- **Changed by the game's December 2026 update:** all 60,868 voice lines are now Ogg Vorbis (mono, 44.1 kHz), still named `.WAV`. The player tells the two apart by their first bytes (`OggS` / `RIFF`): Ogg goes to the browser's own decoder (`OfflineAudioContext.decodeAudioData`, no user gesture needed, made at the file's rate so nothing is resampled), WAV to the JavaScript decoder, so older installs keep working. The same update sets each character's voice through a constant named after the voice actor (`voice = VOICE_CEZARY_ZAK;` = 18) instead of a plain number; the speaker reader resolves those constants.
 
 ### Crowdin editor
 
@@ -168,7 +169,7 @@ After a folder or files are chosen, look for `KM_Speech1PL.mod` … `KM_Speech6P
 
 ### Playback
 
-- When the key changes: stop current playback, look up the key, read the WAV slice, parse the RIFF chunks (`fmt `, `data`), and decode the IMA ADPCM to Float32 samples (block size from the `fmt ` chunk's `nBlockAlign`).
+- When the key changes: stop current playback, look up the key, read the file's slice, decode it (Ogg: by the browser; WAV: parse the RIFF chunks (`fmt `, `data`), and decode the IMA ADPCM to Float32 samples (block size from the `fmt ` chunk's `nBlockAlign`)).
 - Play through Web Audio (an `AudioContext` and an `AudioBuffer`). Web Audio isn't subject to Crowdin's media CSP, which could block `blob:` audio URLs.
 - No autoplay. Play/Pause toggles. Click or drag on the bar to seek. The time display reads `m:ss / m:ss`. At the end, playback resets to the start.
 - Show who speaks at the end of the controls row; the matched file name is in its tooltip (and shown in its place, muted, until the speaker names are known), so the user can confirm it's the right line. (Changed after the UX review: Crowdin already prints the key right under the player.)

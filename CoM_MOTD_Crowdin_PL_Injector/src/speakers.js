@@ -115,6 +115,13 @@
       return lo < sorted.length ? sorted[lo] : code.length;
     };
     const body = (s, visit) => walk(code, s.address, endOf(s.address), visit);
+    // A number pushed as is (voice = 18;) or through a constant (voice = VOICE_CEZARY_ZAK;, since the
+    // game's December 2026 update).
+    const intValue = pushed => {
+      if (pushed.op === OP.PUSHI) return pushed.arg;
+      const c = pushed.op === OP.PUSHV ? syms[pushed.arg] : null;
+      return c && c.type === T.INT && (c.flags & F.CONST) && c.value && c.value.length ? c.value[0] : null;
+    };
 
     // Instances: characters (name, voice) and dialogs (npc, information function).
     const classCache = new Map();
@@ -137,7 +144,7 @@
           const target = stack.pop(), value = stack.pop();
           if (target && value) {
             const t = target.op === OP.PUSHV || (target.op === OP.PUSHVV && target.index === 0) ? target.arg : -1;
-            if (t === NPC_VOICE && value.op === OP.PUSHI) voice = value.arg;
+            if (t === NPC_VOICE) voice = intValue(value) ?? voice;
             else if (t === NPC_NAME && value.op === OP.PUSHV && syms[value.arg] && syms[value.arg].value) name = syms[value.arg].value[0];
             else if (t === INFO_NPC && value.op === OP.PUSHI) npc = value.arg;
             else if (t === INFO_FN && value.op === OP.PUSHI) fn = value.arg;

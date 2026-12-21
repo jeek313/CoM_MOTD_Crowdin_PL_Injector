@@ -50,6 +50,13 @@ test('charactersWithVoice lists each name once, in script order', async () => {
   assert.deepEqual(map.charactersWithVoice(99), []);
 });
 
+// Since the game's December 2026 update, characters say voice = VOICE_CEZARY_ZAK; instead of voice = 18;
+test('a voice set through a named constant counts as its number', async () => {
+  const map = await analyzeScenario();
+  assert.ok(map.charactersWithVoice(18).includes('Albyn'));
+  assert.equal(map.charactersWithVoice(0).length, 0);
+});
+
 test('charactersWithVoice leaves out developer test characters', async () => {
   const map = await analyzeScenario();
   assert.deepEqual(map.charactersWithVoice(15), ['Marvin']);
