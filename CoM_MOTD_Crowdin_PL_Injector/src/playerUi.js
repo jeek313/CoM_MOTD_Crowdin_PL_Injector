@@ -264,9 +264,14 @@
         renderPolish();
       },
 
-      /** How far the English text is indented from the player's left edge, so "PL" lines up with it. */
+      /**
+       * Where the English text starts, in px from the player's left edge: the Polish text starts there too,
+       * with "PL" in the margin before it (or as far right as there is room for).
+       */
       setIndent(px) {
-        const v = Math.max(0, Math.min(MAX_INDENT, Math.round(Number(px) || 0)));
+        const padding = parseFloat(host.style.paddingLeft) || 0;
+        const lead = plText.getBoundingClientRect().left - host.getBoundingClientRect().left - padding; // "PL" + gap
+        const v = Math.max(0, Math.min(MAX_INDENT, Math.round((Number(px) || 0) - lead)));
         host.style.paddingLeft = v ? `${v}px` : '';
       },
 

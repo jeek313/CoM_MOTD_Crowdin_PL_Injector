@@ -190,7 +190,7 @@ After a folder or files are chosen, look for `KM_Speech1PL.mod` … `KM_Speech6P
 
 - The player renders in a Shadow DOM root so Crowdin's CSS and ours don't affect each other.
 - Styling is neutral and fits Crowdin's light editor. If Crowdin's dark theme is active (detected from the editor's background colour), use a dark variant.
-- It is light (changed after the UX review, in all views): no box. The Polish line sits under the English text in the same font, size and colour, with "PL" lined up with the English text; under it one compact row (play, bar, time, voice switcher, speaker), hidden when there is nothing to play. The voice list opens in the flow under the row (a floating list was cut off by Crowdin's panel). Status notes are muted grey unless something needs fixing (orange). It must also fit the narrow Side-by-Side column (about 400 px) without overflowing, so the row wraps.
+- It is light (changed after the UX review, in all views): no box. The Polish line sits under the English text in the same font, size and colour, with the Polish text starting exactly under the English text and "PL" in the margin before it; under it one compact row (play, bar, time, voice switcher, speaker), hidden when there is nothing to play. The voice list opens in the flow under the row (a floating list was cut off by Crowdin's panel). Status notes are muted grey unless something needs fixing (orange). It must also fit the narrow Side-by-Side column (about 400 px) without overflowing, so the row wraps.
 - Clicking anywhere in the player except the Polish text keeps the focus in Crowdin's translation box (the Polish text stays selectable for copying).
 
 ### Setup wording (after the UX review)

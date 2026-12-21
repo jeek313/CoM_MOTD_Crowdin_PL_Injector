@@ -301,7 +301,7 @@
     const look = src ? util.textStyle(root.getComputedStyle(src)) : null;
     const lookKey = JSON.stringify(look);
     if (lookKey !== lookSeen) { lookSeen = lookKey; ui.setTextStyle(look); }
-    // "PL" starts where the English text starts.
+    // The Polish text starts where the English text starts.
     if (src && ui.host.isConnected) {
       const text = src.querySelector('.singular') || src;
       const left = text.getBoundingClientRect().left + (parseFloat(root.getComputedStyle(text).paddingLeft) || 0);
