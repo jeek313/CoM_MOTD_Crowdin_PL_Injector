@@ -36,10 +36,12 @@ To update, download the new zip, replace the folder's contents and click the ext
 ## First-time setup
 
 1. Install the **Polish voice lines**: they're a free DLC. In Steam, right-click the game → Properties → DLC → tick
-   "Polish voice", and let it download.
+   "Polish voice", and let it download. In GOG Galaxy, get the free "Polish Voiceover Pack" on GOG.com, then click the
+   settings icon next to Play → Manage installation → Configure… → tick it.
 2. Open a string in the Crowdin editor. Under the Polish text, click **Select files**, open the game's `Data` folder
-   (in Steam: right-click the game → Manage → Browse local files), press **Ctrl+A** to select all the `.mod` files
-   shown, then **Open**. This works wherever the game is installed, Program Files included.
+   (in Steam: right-click the game → Manage → Browse local files; in GOG Galaxy: the settings icon next to Play →
+   Manage installation → Show folder), press **Ctrl+A** to select all the `.mod` files shown, then **Open**. This
+   works wherever the game is installed, Program Files included.
 
 ![The setup box under the Polish text, with the Select files button](docs/images/setup.png)
 
@@ -56,7 +58,7 @@ Don't need the voice? Click **Not now**; a small "Set up voice lines" link stays
 | Message | What to do |
 | --- | --- |
 | Polish voice lines aren't installed | Install the free "Polish voice" DLC (above), then **Select files** again. |
-| Only N of 6 voice archives found | Steam is still downloading the DLC; select the files again when it's done. |
+| Only N of 6 voice archives found | Steam or GOG Galaxy is still downloading the DLC; select the files again when it's done. |
 | These aren't the game's files | Open the game's `Data` folder, Ctrl+A, Open. |
 | There's no room for a copy… | Free some disk space (about 2.5 GB), then select the files again. |
 | Can't read the saved voice lines | The browser cleared its storage for crowdin.com: select the files again. |
