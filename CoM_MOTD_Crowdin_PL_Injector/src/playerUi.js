@@ -25,10 +25,12 @@
     :host {
       --text: #1f2329; --muted: #6b7280; --accent: #2f6fde; --on-accent: #fff; --track: #d5d9e0;
       --btn: #ffffff; --btn-hover: #eef1f5; --border: #dcdfe4; --warn: #9a5b00; --code: #eef1f5;
+      --callout-bg: #fffbe8; --callout-border: #f0dc96;
     }
     :host([data-theme="dark"]) {
       --text: #e6e8eb; --muted: #9aa1ab; --accent: #6ea0ff; --on-accent: #10131a; --track: #454b55;
       --btn: #2c3138; --btn-hover: #363c45; --border: #3a3f47; --warn: #f0b35a; --code: #2c3138;
+      --callout-bg: rgba(240, 179, 90, 0.08); --callout-border: rgba(240, 179, 90, 0.32);
     }
     * { box-sizing: border-box; }
     .box {
@@ -77,6 +79,9 @@
     .status { display: flex; flex-direction: column; gap: 3px; max-width: 680px; color: var(--muted); overflow-wrap: anywhere; }
     .status.warn { color: var(--warn); }
     .status[hidden] { display: none; }
+    /* Messages with a heading (the setup, a missing DLC) sit in a faint yellow box so they stand out. */
+    .status.callout { align-self: flex-start; margin-top: 2px; padding: 8px 10px; border-radius: 6px;
+      background: var(--callout-bg); border: 1px solid var(--callout-border); }
     .status .title { font-weight: 600; color: var(--text); }
     .status.warn .title { color: var(--warn); }
     .status.rich .msg, .status .steps { color: var(--text); }
@@ -368,6 +373,7 @@
         statusLine.classList.toggle('warn', status.tone === 'warn');
         const steps = status.steps || [], notes = status.notes || [];
         statusLine.classList.toggle('rich', !!status.title || steps.length > 0);
+        statusLine.classList.toggle('callout', !!status.title);
         if (status.title) statusLine.append(rich('div', 'title', status.title));
         if (status.message) statusLine.append(rich('div', 'msg', status.message));
         if (steps.length) statusLine.append(list('ol', 'steps', steps));
