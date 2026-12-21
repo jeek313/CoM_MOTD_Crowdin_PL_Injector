@@ -14,14 +14,15 @@ It works the same in Chrome, Edge, Brave, Opera and Firefox.
 
 ## Install
 
+Download it from the [latest release](https://github.com/jeek313/CoM_MOTD_Crowdin_PL_Injector/releases/latest).
+
+**Firefox (128 or newer):** open `CoM_MOTD_Crowdin_PL_Injector-<version>.xpi` (or drag it onto a Firefox window) and
+click **Add**. Firefox installs new versions by itself.
+
 **Chrome, Edge, Brave, Opera:** unzip `CoM_MOTD_Crowdin_PL_Injector-<version>.zip` to a folder you'll keep, open
 `chrome://extensions` (Edge: `edge://extensions`), turn on **Developer mode**, click **Load unpacked** and pick the
-folder that contains `manifest.json`. After an update, replace the folder's contents and click the extension's reload
-button.
-
-**Firefox (128 or newer):** open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → pick
-`manifest.json`. A temporary add-on is removed when Firefox closes; a permanent install needs the extension signed on
-addons.mozilla.org (as an unlisted add-on).
+folder that contains `manifest.json`. To update, download the new zip, replace the folder's contents and click the
+extension's reload button.
 
 ## First-time setup
 
@@ -62,8 +63,21 @@ const r = indexedDB.open('CoM_MOTD_Crowdin_PL_Injector'); r.onsuccess = () => r.
 
 Plain JavaScript, no build step, no dependencies. `npm test` runs the tests (Node 22); the tests in
 `tests/realGame.test.js` also run against a local Archolos install when one is found (set `COM_GAME_DIR` to point
-at it). `scripts/package.ps1` builds `dist/CoM_MOTD_Crowdin_PL_Injector-<version>.zip`. The design notes are in
-`docs/`.
+at it). `scripts/package.ps1` builds `dist/CoM_MOTD_Crowdin_PL_Injector-<version>.zip`. To try unpublished changes
+in Firefox, load `manifest.json` from `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** (it's
+removed when Firefox closes). The design notes are in `docs/`.
+
+**Releasing a new version:**
+
+1. Raise `version` in `CoM_MOTD_Crowdin_PL_Injector/manifest.json` and add the same version at the top of
+   `updates.json`, with its `.xpi` link (`npm test` checks they match). Run `scripts/package.ps1`.
+2. Sign the zip on [addons.mozilla.org](https://addons.mozilla.org/developers/): the add-on's page → **Upload New
+   Version** → *On your own*. Download the signed `.xpi` and rename it `CoM_MOTD_Crowdin_PL_Injector-<version>.xpi`.
+3. Commit and push, then publish a GitHub release tagged `v<version>` with the zip and the `.xpi`.
+
+Firefox reads `updates.json` from the `main` branch (the manifest's `update_url`) about once a day and installs the
+`.xpi` it links to. A push that lists a version whose release isn't up yet does no harm: Firefox tries again at its
+next check.
 
 ## Credits
 

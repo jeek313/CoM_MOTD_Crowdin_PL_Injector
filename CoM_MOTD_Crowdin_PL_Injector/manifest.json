@@ -33,6 +33,7 @@
     "gecko": {
       "id": "com-motd-crowdin-pl-injector@jeek313",
       "strict_min_version": "128.0",
+      "update_url": "https://raw.githubusercontent.com/jeek313/CoM_MOTD_Crowdin_PL_Injector/main/updates.json",
       "data_collection_permissions": { "required": ["none"] }
     }
   }

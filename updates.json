@@ -1,0 +1,12 @@
+{
+  "addons": {
+    "com-motd-crowdin-pl-injector@jeek313": {
+      "updates": [
+        {
+          "version": "2.0",
+          "update_link": "https://github.com/jeek313/CoM_MOTD_Crowdin_PL_Injector/releases/download/v2.0/CoM_MOTD_Crowdin_PL_Injector-2.0.xpi"
+        }
+      ]
+    }
+  }
+}

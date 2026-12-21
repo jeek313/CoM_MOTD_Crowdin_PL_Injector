@@ -36,3 +36,16 @@ test('every source file is listed, and each module loads after what it needs', (
     }
   }
 });
+
+// Firefox checks update_url for new versions of a self-distributed add-on. updates.json must list the version in
+// the manifest, or a release would never reach anyone; its link is the signed .xpi on that version's GitHub release.
+test('Firefox finds updates in updates.json, which lists this version and its release download', () => {
+  const repo = 'jeek313/CoM_MOTD_Crowdin_PL_Injector';
+  const gecko = manifest.browser_specific_settings.gecko;
+  assert.equal(gecko.update_url, `https://raw.githubusercontent.com/${repo}/main/updates.json`);
+  const updates = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'updates.json'), 'utf8'));
+  const current = updates.addons[gecko.id].updates.find(u => u.version === manifest.version);
+  assert.ok(current, `updates.json has no entry for version ${manifest.version}`);
+  assert.equal(current.update_link,
+    `https://github.com/${repo}/releases/download/v${manifest.version}/CoM_MOTD_Crowdin_PL_Injector-${manifest.version}.xpi`);
+});
