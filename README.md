@@ -9,7 +9,10 @@ A browser extension for translators of **The Chronicles of Myrtana: Archolos** o
   length, and **who speaks** the line. Lines shared by many characters (`SVM_…`) get a voice switcher; each voice
   lists its voice actor and characters, e.g. "Voice 18 · Cezary Zak: Měšťan, Ergo, Albyn, Kanálník".
 
-![The Polish text and the voice-line player under the English source string in the Crowdin editor](docs/images/player.png)
+![The Polish text and the voice-line player under the English source string in the Crowdin editor, with the speaker's name marked](docs/images/player.png)
+
+The name after the time is who speaks the line (marked above); hover it to see the character's ID in the game's
+scripts.
 
 Nothing is uploaded: the game files are only read, in your browser. The extension asks for no browser permissions.
 It works the same in Chrome, Edge, Brave, Opera and Firefox.
