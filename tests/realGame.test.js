@@ -34,3 +34,21 @@ test('real archives: index and known lines', { skip }, async () => {
   assert.ok(peak > 0.05 && peak <= 1, `peak ${peak}`);
   assert.ok(!samples.some(Number.isNaN));
 });
+
+const scriptsPath = path.join(dataDir, 'KM_ScriptsCS.mod');
+const skipScripts = fs.existsSync(scriptsPath) ? false : 'KM_ScriptsCS.mod not found';
+
+test('real scripts: speakers of known lines', { skip: skipScripts }, async () => {
+  const { loadSpeakers, describe } = require('../CoM_MOTD_Crowdin_PL_Injector/src/speakers.js');
+  const t0 = Date.now();
+  const map = await loadSpeakers([{ name: 'KM_ScriptsCS.mod', blob: await fs.openAsBlob(scriptsPath) }]);
+  const took = Date.now() - t0;
+  assert.ok(took < 6000, `speakers took ${took} ms`);
+  assert.ok(map.lines >= 32000, `lines ${map.lines}`);
+  assert.deepEqual(map.speakerOf('DIA_FREDRIK_ARMOURBUY_15_01.WAV'), { name: 'Marvin', instance: 'PC_HERO', isHero: true });
+  assert.equal(map.speakerOf('DIA_FREDRIK_ARMOURSALE_03_02.WAV').name, 'Petra');
+  assert.equal(map.speakerOf('DIA_FREDRIK_AFTERBASTIAN_KNOWJORN_03_02.WAV').name, 'Petra');
+  assert.ok(map.charactersWithVoice(18).includes('Albyn'));
+  assert.match(describe({ name: 'SVM_18_GUARDS.WAV', voice: 18 }, map).text, /^Voice 18: .*Albyn/);
+  console.log(`speakers: ${map.lines} lines in ${took} ms`);
+});

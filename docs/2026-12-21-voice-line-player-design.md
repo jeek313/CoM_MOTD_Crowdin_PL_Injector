@@ -175,6 +175,14 @@ After a folder or files are chosen, look for `KM_Speech1PL.mod` … `KM_Speech6P
 - **Lines with several voices** (shared SVM lines): add a compact voice switcher next to the time display (`‹ Voice 18 (1/4) ›`, plus a dropdown of the available voices). Remember the last chosen voice number across strings, and use it whenever that voice recorded the new line; otherwise start at the first available voice. (Builder's call; listed for the user to check.)
 - A decode failure shows an error for that line only.
 
+### Placement and speaker names (added after the first live test, at the user's request)
+
+- **Placement.** The player sits right above the Context section: in Comfortable, between the English source and the "CONTEXT / REQUEST" header; in Side-by-Side (no Context header), above the selected row's key line.
+- **Speaker names.** The file-name line starts with who speaks: `Petra · DIA_FREDRIK_ARMOURSALE_03_02`, or for shared lines the characters using that voice set: `Voice 18: Měšťan, Ergo, Albyn, Kanálník · SVM_18_GUARDS` (at most 6 names, the rest on hover).
+- **Where the names come from.** The compiled scripts (`GOTHIC.DAT` inside `KM_Scripts??.mod`, e.g. `KM_ScriptsCS.mod`). Every line is played by `AI_Output(speaker, listener, "LINE")`: `other` is the hero (`PC_HERO`, Marvin), `self` is the dialog's NPC (from the `C_INFO` instance, carried into its choice and helper functions; `TRIA_Next(npc)` hands `self` to another NPC). Names are in the installed script language (Czech here), decoded from its Windows code page.
+- **Why not the number in the file name.** In Archolos the `_NN_` in `DIA_…_NN_MM` is not the voice set: `_15_` means Marvin speaks and `_03_` any NPC (Fredrik's NPC "Petra" uses voice 40). Voice sets (SVM numbers) are shared by several characters, so they identify a voice, not a character.
+- **Coverage, measured on the installed game.** 32,178 of 32,450 DIA files and all 215 TRIA files get a speaker; reading and analysing the scripts takes under a second, in the background after the voice index. Developer test characters (`PC_*` other than the hero, names with digits) are left out of voice lists. Actor names are not shown: the credits give roles for only about 30 main characters.
+
 ### Look
 
 - The player renders in a Shadow DOM root so Crowdin's CSS and ours don't affect each other.

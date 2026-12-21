@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const NS = root.CoMPL;
-  const { util, gameFolder, voiceIndex, wav, polishText, playback, crowdinPage, playerUi, messages } = NS;
+  const { util, gameFolder, voiceIndex, wav, polishText, playback, crowdinPage, playerUi, messages, speakers } = NS;
   const doc = root.document;
   const LOG = '[CoM_MOTD_Crowdin_PL_Injector]';
   const LAST_VOICE_KEY = 'CoM_MOTD_PL.lastVoice';
@@ -26,6 +26,7 @@
   let storedHandle = null;   // the remembered folder (Chromium)
   let source = null;         // 'folder' | 'files' — where the current archives came from
   let index = null;          // voice index, once the archives are read
+  let speakerMap = null;     // who speaks which line, once the game scripts are read
   let folderStatus = null;   // about the game folder (shown when there's nothing more specific)
   let lineStatus = null;     // about the current string's audio
   let current = { key: null, stringId: null };
@@ -79,6 +80,7 @@
     setFolderStatus(messages.status.loading());
     const evaluation = await gameFolder.evaluateArchives(candidates);
     if (!folderGuard.isCurrent(token)) return;
+    speakerMap = null;
     if (evaluation.state !== 'ready' && evaluation.state !== 'dlc-partial') {
       index = null;
       setFolderStatus(messages.status.forEvaluation(evaluation, { canPick }));
@@ -91,6 +93,24 @@
     console.info(LOG, `indexed ${built.size} sounds from ${evaluation.archives.length} archives`);
     setFolderStatus(messages.status.forEvaluation(evaluation, { canPick }));
     onStringChanged();
+    loadSpeakers(candidates, token);
+  }
+
+  /** Reads who speaks which line from the game scripts, in the background (playback doesn't wait). */
+  function loadSpeakers(candidates, token) {
+    const archives = speakers.scriptArchives(candidates);
+    if (!archives.length) return;
+    const t0 = Date.now();
+    speakers.loadSpeakers(archives).then(map => {
+      if (!map || !folderGuard.isCurrent(token)) return;
+      speakerMap = map;
+      console.info(LOG, `speakers known for ${map.lines} lines (${Date.now() - t0} ms)`);
+      showSpeaker();
+    }).catch(err => console.warn(LOG, 'reading speakers failed', err));
+  }
+
+  function showSpeaker() {
+    ui.setSpeaker(currentEntry && speakerMap ? speakers.describe(currentEntry, speakerMap) : null);
   }
 
   function onFilesChosen() {
@@ -173,6 +193,7 @@
     currentEntry = entry;
     const fileName = entry.name.replace(/\.WAV$/i, '');
     ui.setLine({ fileName, voices: entries.length > 1 ? entries.map(e => e.voice) : null, voice: entry.voice });
+    showSpeaker();
     ui.setControlsEnabled(false);
     try {
       const bytes = await voiceIndex.readEntry(entry);

@@ -61,7 +61,9 @@
     .voice-menu[hidden] { display: none; }
     .voice-menu button.current { border-color: var(--accent); color: var(--accent); }
     .file { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-    .file:empty { display: none; }
+    .file[hidden] { display: none; }
+    .speaker { color: var(--text); font-weight: 600; }
+    .speaker:empty, .speaker:empty + .sep { display: none; }
     .status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--warn); }
     .status[hidden] { display: none; }
     .status a { color: var(--accent); }
@@ -137,6 +139,10 @@
     controls.append(mainRow, voices);
 
     const file = el(doc, 'div', 'file');
+    const speaker = el(doc, 'span', 'speaker');
+    const fileName = el(doc, 'span', 'fname');
+    file.append(speaker, el(doc, 'span', 'sep', ' · '), fileName);
+    file.hidden = true;
     const statusLine = el(doc, 'div', 'status');
     statusLine.hidden = true;
 
@@ -195,7 +201,9 @@
         line = next;
         voiceMenu.hidden = true;
         voiceMenu.replaceChildren();
-        file.textContent = next ? next.fileName : '';
+        file.hidden = !next;
+        fileName.textContent = next ? next.fileName : '';
+        ui.setSpeaker(null);
         const list = next && next.voices && next.voices.length >= 2 ? next.voices : null;
         voices.hidden = !list;
         if (!list) return;
@@ -207,6 +215,12 @@
           b.addEventListener('click', () => { voiceMenu.hidden = true; handlers.onVoicePick(v); });
           voiceMenu.append(b);
         }
+      },
+
+      /** Who speaks the line: {text, title} (title shows on hover) or null. */
+      setSpeaker(info) {
+        speaker.textContent = info ? info.text : '';
+        speaker.title = info && info.title ? info.title : '';
       },
 
       setTime(position, duration) {

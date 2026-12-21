@@ -14,7 +14,7 @@ test('no folder (Chromium) offers the picker and the file fallback', () => {
 
 test('no folder (no picker) asks for the files', () => {
   const s = m.status.noFolder({ canPick: false });
-  assert.equal(s.message, "Select the KM_Speech1PL.mod … KM_Speech6PL.mod files from the game's Data folder (needed each time the page loads).");
+  assert.equal(s.message, "Select the KM_Speech1PL.mod … KM_Speech6PL.mod files from the game's Data folder (needed each time the page loads). Include KM_ScriptsCS.mod (or your language's KM_Scripts file) to see who's speaking.");
   assert.deepEqual(s.actions, [{ id: 'select-files', label: 'Select files' }]);
 });
 

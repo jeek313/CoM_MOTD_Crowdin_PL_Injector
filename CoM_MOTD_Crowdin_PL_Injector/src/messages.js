@@ -24,7 +24,8 @@
           actions: [ACTION.chooseFolder, ACTION.selectFilesInstead],
         }
         : {
-          message: "Select the KM_Speech1PL.mod … KM_Speech6PL.mod files from the game's Data folder (needed each time the page loads).",
+          message: "Select the KM_Speech1PL.mod … KM_Speech6PL.mod files from the game's Data folder (needed each time the page loads). " +
+            "Include KM_ScriptsCS.mod (or your language's KM_Scripts file) to see who's speaking.",
           actions: [ACTION.selectFiles],
         };
     },
