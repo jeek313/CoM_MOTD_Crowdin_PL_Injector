@@ -6,70 +6,102 @@
   const DLC_URL = 'https://store.steampowered.com/app/1495950';
   const POLISH_UNAVAILABLE = 'Polish text unavailable';
 
+  // Every status has a tone: 'info' (muted: nothing is wrong) or 'warn' (something needs fixing).
+  const SELECT_HINT = "Open the game's Data folder, press Ctrl+A, then Open.";
   const ACTION = {
     chooseFolder: { id: 'choose-folder', label: 'Choose game folder' },
-    selectFilesInstead: { id: 'select-files', label: 'Select files instead' },
-    selectFiles: { id: 'select-files', label: 'Select files' },
+    selectFilesInstead: { id: 'select-files', label: 'Select files instead', title: SELECT_HINT },
+    selectFiles: { id: 'select-files', label: 'Select files', title: SELECT_HINT },
     allowAccess: { id: 'allow-access', label: 'Allow access' },
+    checkAgain: { id: 'check-again', label: 'Check again' },
     retry: { id: 'retry', label: 'Retry' },
+    notNow: { id: 'not-now', label: 'Not now', kind: 'link' },
+    setup: { id: 'setup', label: 'Set up voice lines', kind: 'link' },
   };
-
-  const pickAction = canPick => (canPick ? ACTION.chooseFolder : ACTION.selectFiles);
 
   const status = {
     noFolder({ canPick }) {
       return canPick
         ? {
-          message: 'Choose your game folder to hear voice lines. Usually …\\steamapps\\common\\TheChroniclesOfMyrtana',
-          actions: [ACTION.chooseFolder, ACTION.selectFilesInstead],
+          message: 'Choose the game folder (…\\steamapps\\common\\TheChroniclesOfMyrtana) to hear the Polish voice lines. ' +
+            "Your browser will ask to let crowdin.com view its files: that's this player, and the files are only read, never uploaded. " +
+            "If the game is under C:\\Program Files, the browser won't open that folder: use Select files instead.",
+          actions: [ACTION.chooseFolder, ACTION.selectFilesInstead, ACTION.notNow],
+          tone: 'info',
         }
         : {
-          message: "Select the KM_Speech1PL.mod … KM_Speech6PL.mod files from the game's Data folder (needed each time the page loads). " +
-            "Include KM_ScriptsCS.mod (or your language's KM_Scripts file) to see who's speaking.",
-          actions: [ACTION.selectFiles],
+          message: "To hear the Polish voice lines, click Select files, open the game's Data folder, press Ctrl+A, then Open. " +
+            'This browser forgets the files when the page reloads.',
+          actions: [ACTION.selectFiles, ACTION.notNow],
+          tone: 'info',
         };
     },
+    /** After "Not now": only a quiet link back to the setup. */
+    setupLater() {
+      return { message: '', tone: 'info', actions: [ACTION.setup] };
+    },
     renewAccess() {
-      return { message: 'Allow access to the game folder again.', actions: [ACTION.allowAccess] };
+      return {
+        message: 'Click Allow access to hear the voice lines again. In the browser\'s prompt, choose "Allow on every visit" to skip this next time.',
+        actions: [ACTION.allowAccess, ACTION.chooseFolder],
+        tone: 'info',
+      };
     },
     pickerCancelled() {
       return {
-        message: 'No folder chosen. If Chrome said the folder contains system files, the game is under Program Files: ' +
-          'select the voice files for this session instead, or move the game to another Steam library ' +
-          '(Steam: Properties → Installed Files → Move install folder).',
+        message: 'No folder chosen. If the browser said the folder contains system files, the game is under Program Files: ' +
+          'use Select files instead (open the Data folder, press Ctrl+A; needed again after every page reload), or move the game once: ' +
+          'in Steam, right-click it → Properties → Installed Files → Move install folder.',
         actions: [ACTION.chooseFolder, ACTION.selectFilesInstead],
+        tone: 'warn',
       };
     },
-    forEvaluation({ state, foundSpeech }, { canPick }) {
+    /** @param {{canPick: boolean, source?: 'folder'|'files'}} how  where the archives came from */
+    forEvaluation({ state, foundSpeech }, { canPick, source = canPick ? 'folder' : 'files' }) {
+      const files = source === 'files';
+      const again = files ? 'select the files again' : 'click Check again';
+      const againAction = files ? ACTION.selectFiles : ACTION.checkAgain;
       switch (state) {
         case 'ready':
           return null;
         case 'dlc-partial':
-          return { message: `Only ${foundSpeech} of 6 voice archives were found. The voice DLC may still be downloading.`, actions: [] };
+          return {
+            message: `Only ${foundSpeech} of 6 voice archives found. Steam may still be downloading them: ${again} when it's done.`,
+            actions: [againAction],
+            tone: 'warn',
+          };
         case 'dlc-missing':
           return {
-            message: 'Polish voice lines aren\'t installed. They\'re a free DLC on Steam: open the game\'s Properties → DLC and enable "Polish voice".',
+            message: 'Polish voice lines aren\'t installed. They\'re a free Steam DLC: right-click the game in Steam → Properties → DLC → tick "Polish voice". ' +
+              `When it has downloaded, ${again}.`,
             link: { href: DLC_URL, label: 'Steam DLC page' },
-            actions: [pickAction(canPick)],
+            actions: [againAction],
+            tone: 'warn',
           };
         default:
-          return {
-            message: "This doesn't look like the Archolos game folder. Pick the folder that contains Data and System.",
-            actions: [pickAction(canPick)],
-          };
+          return files
+            ? { message: `These aren't the game's files. ${SELECT_HINT}`, actions: [ACTION.selectFiles], tone: 'warn' }
+            : { message: "That's not the game folder. Choose TheChroniclesOfMyrtana (it contains Data and System).", actions: [ACTION.chooseFolder], tone: 'warn' };
       }
     },
     loading() {
-      return { message: 'Loading voice lines…' };
+      return { message: 'Loading voice lines…', tone: 'info' };
     },
-    noLine(key) {
-      return { message: `No voice line for this string (${key}).` };
+    /** No recording for the string: quiet, unless voice archives are missing (then it may be one of theirs). */
+    noLine(key, { partial = false } = {}) {
+      if (partial) return { message: 'No recording found: some voice archives are missing.', tone: 'warn' };
+      const choice = /^dia_.*_description$/i.test(String(key || ''));
+      return { message: choice ? 'Dialogue choice, not voiced.' : 'No recording for this line.', tone: 'info' };
     },
     playError(fileName, err) {
-      return { message: `Couldn't play ${fileName}: ${(err && err.message) || err}` };
+      return { message: `Couldn't play ${fileName}: ${(err && err.message) || err}`, tone: 'warn' };
     },
-    stale() {
-      return { message: 'The game files changed on disk.', actions: [ACTION.retry] };
+    stale({ canPick } = {}) {
+      return {
+        message: "Can't read the game files. Was the game updated, moved or deleted?",
+        actions: canPick ? [ACTION.retry, ACTION.chooseFolder] : [ACTION.retry],
+        tone: 'warn',
+      };
     },
   };
 

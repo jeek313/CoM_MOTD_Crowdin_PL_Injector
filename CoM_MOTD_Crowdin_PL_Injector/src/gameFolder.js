@@ -54,15 +54,17 @@
     return { dirs, hasKmMod };
   }
 
-  /** Accepts the Data folder, the game folder, or steamapps\common above it. */
+  // From the folder the user picked down to Data: the game folder, or any Steam folder above it.
+  const DOWN_TO_DATA = ['steamapps', 'common', 'thechroniclesofmyrtana', 'data'];
+
+  /** Accepts the Data folder, the game folder, or steamapps\common, steamapps or the Steam library above it. */
   async function findDataDir(handle) {
     const top = await listChildren(handle);
     if (top.hasKmMod) return handle;
-    if (top.dirs.has('data')) return top.dirs.get('data');
-    const game = top.dirs.get('thechroniclesofmyrtana');
-    if (game) {
-      const inner = await listChildren(game);
-      if (inner.dirs.has('data')) return inner.dirs.get('data');
+    for (let start = DOWN_TO_DATA.length - 1; start >= 0; start--) {
+      let dir = top.dirs.get(DOWN_TO_DATA[start]);
+      for (let i = start + 1; dir && i < DOWN_TO_DATA.length; i++) dir = (await listChildren(dir)).dirs.get(DOWN_TO_DATA[i]);
+      if (dir) return dir;
     }
     return null;
   }

@@ -247,17 +247,18 @@
     };
   }
 
-  /** The label under the player: the speaker of a dialog line, or the characters using a shared line's voice. */
-  function describe(entry, map) {
+  /**
+   * The speaker label: who speaks a dialog line, or the characters using a shared line's voice.
+   * @param {{withVoice?: boolean}} [opts]  withVoice: false when the voice switcher already shows the number
+   */
+  function describe(entry, map, { withVoice = true } = {}) {
     if (!entry || !map) return null;
     if (entry.voice != null) {
       const names = map.charactersWithVoice(entry.voice);
-      if (!names.length) return { text: `Voice ${entry.voice}`, title: '' };
+      if (!names.length) return withVoice ? { text: `Voice ${entry.voice}`, title: '' } : null;
       const rest = names.length - MAX_LISTED;
-      return {
-        text: `Voice ${entry.voice}: ${names.slice(0, MAX_LISTED).join(', ')}${rest > 0 ? ` +${rest} more` : ''}`,
-        title: names.join(', '),
-      };
+      const list = `${names.slice(0, MAX_LISTED).join(', ')}${rest > 0 ? ` +${rest} more` : ''}`;
+      return { text: withVoice ? `Voice ${entry.voice}: ${list}` : list, title: names.join(', ') };
     }
     const who = map.speakerOf(entry.name);
     return who ? { text: who.name, title: who.instance } : null;

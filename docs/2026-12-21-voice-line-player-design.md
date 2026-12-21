@@ -171,7 +171,8 @@ After a folder or files are chosen, look for `KM_Speech1PL.mod` … `KM_Speech6P
 - When the key changes: stop current playback, look up the key, read the WAV slice, parse the RIFF chunks (`fmt `, `data`), and decode the IMA ADPCM to Float32 samples (block size from the `fmt ` chunk's `nBlockAlign`).
 - Play through Web Audio (an `AudioContext` and an `AudioBuffer`). Web Audio isn't subject to Crowdin's media CSP, which could block `blob:` audio URLs.
 - No autoplay. Play/Pause toggles. Click or drag on the bar to seek. The time display reads `m:ss / m:ss`. At the end, playback resets to the start.
-- Show the matched file name in small text under the controls, so the user can confirm it's the right line.
+- Show who speaks at the end of the controls row; the matched file name is in its tooltip (and shown in its place, muted, until the speaker names are known), so the user can confirm it's the right line. (Changed after the UX review: Crowdin already prints the key right under the player.)
+- Picking a voice (‹ ›, or the list, where each number lists its characters on hover) plays it: the user chose it, so this isn't autoplay.
 - **Lines with several voices** (shared SVM lines): add a compact voice switcher next to the time display (`‹ Voice 18 (1/4) ›`, plus a dropdown of the available voices). Remember the last chosen voice number across strings, and use it whenever that voice recorded the new line; otherwise start at the first available voice. (Builder's call; listed for the user to check.)
 - A decode failure shows an error for that line only.
 
@@ -189,7 +190,14 @@ After a folder or files are chosen, look for `KM_Speech1PL.mod` … `KM_Speech6P
 
 - The player renders in a Shadow DOM root so Crowdin's CSS and ours don't affect each other.
 - Styling is neutral and fits Crowdin's light editor. If Crowdin's dark theme is active (detected from the editor's background colour), use a dark variant.
-- It is compact: one row of controls plus one line of text. It must also fit the narrow translation column of the Side-by-Side view (about 400 px wide) without overflowing, so let the file name and voice switcher wrap under the bar.
+- It is light (changed after the UX review, in all views): no box. The Polish line sits under the English text in the same font, size and colour, with "PL" lined up with the English text; under it one compact row (play, bar, time, voice switcher, speaker), hidden when there is nothing to play. The voice list opens in the flow under the row (a floating list was cut off by Crowdin's panel). Status notes are muted grey unless something needs fixing (orange). It must also fit the narrow Side-by-Side column (about 400 px) without overflowing, so the row wraps.
+- Clicking anywhere in the player except the Polish text keeps the focus in Crowdin's translation box (the Polish text stays selectable for copying).
+
+### Setup wording (after the UX review)
+
+- The first prompt explains the browser's "let crowdin.com view files" question (only read, never uploaded) and warns that a game under C:\Program Files can't be picked, before the user tries. "Select files" says how in one step: open the Data folder, Ctrl+A, Open.
+- Ways out everywhere: unreadable files offer Retry and Choose game folder; "Allow access" also offers Choose game folder; DLC messages offer Check again (or select the files again). Picking the Steam library or steamapps folder also works.
+- "Not now" turns the prompt into a quiet "Set up voice lines" link (remembered in localStorage) for translators without the game.
 
 ### Packaging and distribution
 

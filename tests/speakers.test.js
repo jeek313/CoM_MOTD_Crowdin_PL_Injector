@@ -64,6 +64,13 @@ test('describe: dialog lines show the speaker, shared lines the voice\'s charact
   assert.equal(speakers.describe({ name: 'X.WAV', voice: null }, null), null);
 });
 
+test('describe can leave out the voice number (when the voice switcher already shows it)', async () => {
+  const map = await analyzeScenario();
+  assert.deepEqual(speakers.describe({ name: 'SVM_18_GUARDS.WAV', voice: 18 }, map, { withVoice: false }), { text: 'Albyn, Měšťan', title: 'Albyn, Měšťan' });
+  assert.equal(speakers.describe({ name: 'SVM_99_GUARDS.WAV', voice: 99 }, map, { withVoice: false }), null);
+  assert.deepEqual(speakers.describe({ name: 'DIA_FREDRIK_ARMOURSALE_03_02.WAV', voice: null }, map, { withVoice: false }), { text: 'Petra', title: 'NONE_6252_FREDRIK' });
+});
+
 test('describe shortens long character lists', () => {
   const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
   const map = { charactersWithVoice: () => names, speakerOf: () => null };

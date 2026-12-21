@@ -1,8 +1,8 @@
-// The player box: Polish line, play/pause, seek bar, time, voice switcher, file name, status.
-// Lives in a shadow root so Crowdin's CSS and ours never mix. Controls never take focus,
-// so typing in Crowdin's translation box is never interrupted.
-// The one exception is the Polish text: it stays in the page (slotted into the box), so glossary terms
-// marked in it get Crowdin's own styling and hover card, as in the English line.
+// The player: the Polish line, then one compact row (play, seek bar, time, voice switcher, speaker), then a
+// status line when there is something to say. No box: it reads as a second source line under the English text.
+// Lives in a shadow root so Crowdin's CSS and ours never mix, and never takes focus from Crowdin's
+// translation box. The one exception is the Polish text: it stays in the page (slotted in), so glossary
+// terms marked in it get Crowdin's own styling and hover card, as in the English line, and it can be selected.
 (function (root) {
   'use strict';
   const NS = (root.CoMPL = root.CoMPL || {});
@@ -11,66 +11,69 @@
   const termMarks = NS.termMarks || require('./termMarks.js');
 
   const HOST_ID = 'com-motd-pl-injector';
+  const MAX_INDENT = 48;
 
   const CSS = `
-    :host { all: initial; display: block; box-sizing: border-box; margin: 8px 0; }
+    :host { all: initial; display: block; box-sizing: border-box; margin: 2px 0 10px; }
     :host([hidden]) { display: none; }
     :host {
-      --bg: #f6f7f9; --border: #dcdfe4; --text: #1f2329; --muted: #6b7280;
-      --accent: #2f6fde; --track: #d5d9e0; --btn: #ffffff; --btn-hover: #eef1f5; --warn: #9a5b00;
+      --text: #1f2329; --muted: #6b7280; --accent: #2f6fde; --on-accent: #fff; --track: #d5d9e0;
+      --btn: #ffffff; --btn-hover: #eef1f5; --border: #dcdfe4; --warn: #9a5b00;
     }
     :host([data-theme="dark"]) {
-      --bg: #22262c; --border: #3a3f47; --text: #e6e8eb; --muted: #9aa1ab;
-      --accent: #6ea0ff; --track: #454b55; --btn: #2c3138; --btn-hover: #363c45; --warn: #f0b35a;
+      --text: #e6e8eb; --muted: #9aa1ab; --accent: #6ea0ff; --on-accent: #10131a; --track: #454b55;
+      --btn: #2c3138; --btn-hover: #363c45; --border: #3a3f47; --warn: #f0b35a;
     }
     * { box-sizing: border-box; }
     .box {
-      font: 13px/1.4 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
-      padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0;
+      font: 12px/1.4 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--text);
+      display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; row-gap: 4px; align-items: baseline;
     }
-    .pl { display: flex; gap: 8px; align-items: baseline; user-select: text; -webkit-user-select: text; }
-    .pl-label { font-weight: 600; font-size: 11px; color: var(--muted); flex: none; }
-    .pl-text { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+    .box > :not(.pl-label) { grid-column: 2; }
+    .pl-label { grid-column: 1; font-weight: 600; font-size: 10px; letter-spacing: .04em; color: var(--muted); }
+    .pl-text { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; user-select: text; -webkit-user-select: text; }
     .pl-text.dim { color: var(--muted); font-style: italic; }
-    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-    .main-row { display: flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 0; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+    .controls[hidden] { display: none; }
     button {
       font: inherit; color: var(--text); background: var(--btn); border: 1px solid var(--border);
-      border-radius: 4px; padding: 2px 8px; cursor: pointer; line-height: 1.4;
+      border-radius: 4px; padding: 0 6px; height: 22px; cursor: pointer; line-height: 20px;
     }
     button:hover:not(:disabled) { background: var(--btn-hover); }
     button:disabled { opacity: .45; cursor: default; }
-    .play { width: 30px; height: 26px; padding: 0; flex: none; font-size: 12px; }
-    .bar { position: relative; flex: 1 1 auto; min-width: 60px; height: 18px; cursor: pointer; }
+    .play {
+      width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; flex: none;
+      background: var(--accent); color: var(--on-accent); font-size: 10px; line-height: 24px;
+    }
+    .play:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
+    .bar { position: relative; flex: 1 1 120px; max-width: 360px; min-width: 60px; height: 16px; cursor: pointer; }
     .bar.disabled { cursor: default; opacity: .45; }
-    .track, .fill { position: absolute; left: 0; top: 7px; height: 4px; border-radius: 2px; }
+    .track, .fill { position: absolute; left: 0; top: 7px; height: 3px; border-radius: 2px; }
     .track { right: 0; background: var(--track); }
     .fill { width: 0; background: var(--accent); }
     .head {
-      position: absolute; top: 3px; left: 0; width: 12px; height: 12px; margin-left: -6px;
+      position: absolute; top: 3px; left: 0; width: 10px; height: 10px; margin-left: -5px;
       border-radius: 50%; background: var(--accent);
     }
     .time { font-variant-numeric: tabular-nums; color: var(--muted); flex: none; white-space: nowrap; }
-    .voices { display: flex; align-items: center; gap: 4px; flex: none; position: relative; }
+    .voices { display: flex; align-items: center; gap: 2px; flex: none; }
     .voices[hidden] { display: none; }
-    .voice-btn { padding: 2px 6px; }
-    .voice-menu {
-      position: absolute; top: 100%; right: 0; z-index: 10; margin-top: 4px; padding: 6px;
-      background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
-      display: grid; grid-template-columns: repeat(6, auto); gap: 4px; max-height: 220px; overflow-x: hidden; overflow-y: auto;
-      box-shadow: 0 4px 14px rgba(0,0,0,.18);
+    .voice-step { padding: 0 5px; }
+    .who {
+      flex: 1 1 120px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500;
     }
+    .who.file-only { color: var(--muted); font-weight: 400; }
+    .voice-menu { display: flex; flex-wrap: wrap; gap: 4px; }
     .voice-menu[hidden] { display: none; }
+    .voice-menu button { min-width: 30px; }
     .voice-menu button.current { border-color: var(--accent); color: var(--accent); }
-    .file { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-    .file[hidden] { display: none; }
-    .speaker { color: var(--text); font-weight: 600; }
-    .speaker:empty, .speaker:empty + .sep { display: none; }
-    .status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--warn); }
+    .status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted); }
+    .status.warn { color: var(--warn); }
     .status[hidden] { display: none; }
     .status a { color: var(--accent); }
     .status .msg { overflow-wrap: anywhere; }
+    .status .msg:empty { display: none; }
+    .status button.link { border: 0; background: none; padding: 0; height: auto; color: var(--accent); text-decoration: underline; }
   `;
 
   function el(doc, tag, cls, text) {
@@ -85,6 +88,13 @@
     node.tabIndex = -1;
     node.addEventListener('mousedown', e => e.preventDefault());
     return node;
+  }
+
+  function button(doc, cls, text, label) {
+    const b = noFocus(el(doc, 'button', cls, text));
+    b.type = 'button';
+    if (label) b.setAttribute('aria-label', label);
+    return b;
   }
 
   /**
@@ -103,22 +113,19 @@
     const box = el(doc, 'div', 'box');
 
     // Polish line: the text itself lives in the page (plPage), shown through a slot.
-    const pl = el(doc, 'div', 'pl');
+    const plLabel = el(doc, 'span', 'pl-label', 'PL');
     const plText = el(doc, 'span', 'pl-text dim');
     const slot = el(doc, 'slot');
     slot.name = 'pl';
     plText.append(slot);
-    pl.append(el(doc, 'span', 'pl-label', 'PL'), plText);
     const plPage = el(doc, 'span', null, 'Loading Polish text…');
     plPage.slot = 'pl';
     host.append(plPage);
 
-    // Controls: play, bar, time, voice switcher
+    // One row: play, bar, time, voice switcher, speaker.
     const controls = el(doc, 'div', 'controls');
-    const mainRow = el(doc, 'div', 'main-row');
-    const play = noFocus(el(doc, 'button', 'play', '▶'));
-    play.type = 'button';
-    play.setAttribute('aria-label', 'Play');
+    controls.hidden = true;
+    const play = button(doc, 'play', '▶', 'Play');
     play.addEventListener('click', () => handlers.onToggle());
 
     const bar = noFocus(el(doc, 'div', 'bar'));
@@ -129,29 +136,25 @@
     bar.setAttribute('aria-label', 'Seek');
 
     const time = el(doc, 'span', 'time', '0:00 / 0:00');
-    mainRow.append(play, bar, time);
 
     const voices = el(doc, 'div', 'voices');
     voices.hidden = true;
-    const prev = noFocus(el(doc, 'button', 'voice-step', '‹'));
-    const next = noFocus(el(doc, 'button', 'voice-step', '›'));
-    const voiceBtn = noFocus(el(doc, 'button', 'voice-btn', ''));
+    const prev = button(doc, 'voice-step', '‹', 'Previous voice');
+    const next = button(doc, 'voice-step', '›', 'Next voice');
+    const voiceBtn = button(doc, 'voice-btn', '');
+    voiceBtn.title = 'All voices';
+    voices.append(prev, voiceBtn, next);
+
+    const who = el(doc, 'span', 'who');
+    controls.append(play, bar, time, voices, who);
+
+    // The voice list opens in the flow under the row (a floating list would be cut off by Crowdin's panel).
     const voiceMenu = el(doc, 'div', 'voice-menu');
     voiceMenu.hidden = true;
-    [prev, next, voiceBtn].forEach(b => { b.type = 'button'; });
-    prev.setAttribute('aria-label', 'Previous voice');
-    next.setAttribute('aria-label', 'Next voice');
     prev.addEventListener('click', () => { voiceMenu.hidden = true; handlers.onVoiceStep(-1); });
     next.addEventListener('click', () => { voiceMenu.hidden = true; handlers.onVoiceStep(1); });
     voiceBtn.addEventListener('click', () => { voiceMenu.hidden = !voiceMenu.hidden; });
-    voices.append(prev, voiceBtn, next, voiceMenu);
-    controls.append(mainRow, voices);
 
-    const file = el(doc, 'div', 'file');
-    const speaker = el(doc, 'span', 'speaker');
-    const fileName = el(doc, 'span', 'fname');
-    file.append(speaker, el(doc, 'span', 'sep', ' · '), fileName);
-    file.hidden = true;
     const statusLine = el(doc, 'div', 'status');
     statusLine.hidden = true;
 
@@ -161,17 +164,22 @@
     fileInput.accept = '.mod';
     fileInput.hidden = true;
 
-    box.append(pl, controls, file, statusLine, fileInput);
+    box.append(plLabel, plText, controls, voiceMenu, statusLine, fileInput);
     shadow.append(style, box);
 
-    // The player sits inside Crowdin's own panels: keep its clicks away from Crowdin's handlers.
+    // The player sits inside Crowdin's own panels: keep its clicks away from Crowdin's handlers, and keep the
+    // focus in the translation box — except on the Polish text, which stays selectable for copying.
+    host.addEventListener('mousedown', e => {
+      if (!e.composedPath().includes(plPage)) e.preventDefault();
+    });
     for (const type of ['mousedown', 'mouseup', 'click', 'dblclick', 'pointerdown', 'pointerup']) {
       host.addEventListener(type, e => e.stopPropagation());
     }
 
-    // Close the voice menu on any click outside it.
+    // Close the voice list on any click outside it and its button.
     doc.addEventListener('mousedown', e => {
-      if (!voiceMenu.hidden && !e.composedPath().includes(voices)) voiceMenu.hidden = true;
+      const path = e.composedPath();
+      if (!voiceMenu.hidden && !path.includes(voiceMenu) && !path.includes(voiceBtn)) voiceMenu.hidden = true;
     }, true);
 
     // Seeking: click or drag on the bar.
@@ -191,8 +199,10 @@
     doc.addEventListener('mouseup', () => { dragging = false; }, true);
 
     let line = null;
+    let speaker = null;
     let polish = { text: null, state: 'loading' };
     let terms = [];
+    let look = null; // the English text's font and colour, copied onto the Polish text
 
     /** A copy of one of Crowdin's term marks around the matching Polish word(s). */
     function termCopy(segment) {
@@ -205,12 +215,10 @@
       return span;
     }
 
-    let look = null; // the English text's font and colour, copied onto the Polish text
-
     function applyLook(ok) {
       const s = plPage.style;
       for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing']) s[k] = (look && look[k]) || '';
-      // The loading / unavailable notes keep the box's own muted italic look.
+      // The loading / unavailable notes keep their own muted italic look.
       s.fontStyle = (ok && look && look.fontStyle) || '';
       s.color = (ok && look && look.color) || '';
     }
@@ -225,6 +233,14 @@
       }
       plPage.replaceChildren(...termMarks.segments(polish.text, terms)
         .map(s => (s.term ? termCopy(s) : doc.createTextNode(s.text))));
+    }
+
+    /** The speaker if known, else the file name; the file name is always in the tooltip. */
+    function renderWho() {
+      const fileName = line ? line.fileName : '';
+      who.classList.toggle('file-only', !speaker);
+      who.textContent = speaker ? speaker.text : fileName;
+      who.title = speaker ? [speaker.title, fileName].filter(Boolean).join(' · ') : fileName;
     }
 
     const ui = {
@@ -248,30 +264,38 @@
         renderPolish();
       },
 
-      setLine(next) {
-        line = next;
+      /** How far the English text is indented from the player's left edge, so "PL" lines up with it. */
+      setIndent(px) {
+        const v = Math.max(0, Math.min(MAX_INDENT, Math.round(Number(px) || 0)));
+        host.style.paddingLeft = v ? `${v}px` : '';
+      },
+
+      /** The line to play: {fileName, voices?: number[], voice?, voiceTitles?: {[voice]: string}} or null (hides the row). */
+      setLine(nextLine) {
+        line = nextLine;
+        speaker = null;
         voiceMenu.hidden = true;
         voiceMenu.replaceChildren();
-        file.hidden = !next;
-        fileName.textContent = next ? next.fileName : '';
-        ui.setSpeaker(null);
-        const list = next && next.voices && next.voices.length >= 2 ? next.voices : null;
+        controls.hidden = !nextLine;
+        renderWho();
+        const list = nextLine && nextLine.voices && nextLine.voices.length >= 2 ? nextLine.voices : null;
         voices.hidden = !list;
         if (!list) return;
-        const idx = Math.max(0, list.indexOf(next.voice));
-        voiceBtn.textContent = `Voice ${next.voice} (${idx + 1}/${list.length}) ▾`;
+        const idx = Math.max(0, list.indexOf(nextLine.voice));
+        voiceBtn.textContent = `Voice ${nextLine.voice} (${idx + 1}/${list.length}) ▾`;
+        const titles = nextLine.voiceTitles || {};
         for (const v of list) {
-          const b = noFocus(el(doc, 'button', v === next.voice ? 'current' : '', String(v)));
-          b.type = 'button';
+          const b = button(doc, v === nextLine.voice ? 'current' : '', String(v));
+          if (titles[v]) b.title = titles[v];
           b.addEventListener('click', () => { voiceMenu.hidden = true; handlers.onVoicePick(v); });
           voiceMenu.append(b);
         }
       },
 
-      /** Who speaks the line: {text, title} (title shows on hover) or null. */
+      /** Who speaks the line: {text, title} or null. */
       setSpeaker(info) {
-        speaker.textContent = info ? info.text : '';
-        speaker.title = info && info.title ? info.title : '';
+        speaker = info || null;
+        renderWho();
       },
 
       setTime(position, duration) {
@@ -294,11 +318,13 @@
         if (!enabled) dragging = false;
       },
 
+      /** {message, tone?: 'info'|'warn', link?: {href, label}, actions?: [{id, label, title?, kind?: 'link'}]} or null. */
       setStatus(status) {
         statusLine.replaceChildren();
         statusLine.hidden = !status;
         if (!status) return;
-        statusLine.append(el(doc, 'span', 'msg', status.message));
+        statusLine.classList.toggle('warn', status.tone === 'warn');
+        statusLine.append(el(doc, 'span', 'msg', status.message || ''));
         if (status.link) {
           const a = el(doc, 'a', null, status.link.label);
           a.href = status.link.href;
@@ -308,8 +334,8 @@
           statusLine.append(a);
         }
         for (const action of status.actions || []) {
-          const b = noFocus(el(doc, 'button', 'action', action.label));
-          b.type = 'button';
+          const b = button(doc, action.kind === 'link' ? 'action link' : 'action', action.label);
+          if (action.title) b.title = action.title;
           b.addEventListener('click', () => handlers.onAction(action.id));
           statusLine.append(b);
         }

@@ -55,6 +55,17 @@ test('findDataDir accepts game root, Data, and steamapps/common (case-insensitiv
   assert.equal(await gf.findDataDir(unrelatedDir), null);
 });
 
+test('findDataDir also finds the game from the Steam library folder or steamapps', async () => {
+  const game = () => dirHandle('TheChroniclesOfMyrtana', [dirHandle('System'), dirHandle('Data', [fileHandle('KM_Sound.mod')])]);
+  const steamapps = () => dirHandle('steamapps', [dirHandle('downloading'), dirHandle('common', [dirHandle('Gothic II'), game()])]);
+  const library = dirHandle('SteamLibrary', [fileHandle('libraryfolder.vdf'), steamapps()]);
+  for (const h of [library, steamapps()]) {
+    assert.equal((await gf.findDataDir(h)).name, 'Data');
+  }
+  const otherLibrary = dirHandle('SteamLibrary', [dirHandle('steamapps', [dirHandle('common', [dirHandle('Gothic II')])])]);
+  assert.equal(await gf.findDataDir(otherLibrary), null);
+});
+
 test('candidatesFromDir collects .mod files by lower-cased name', async () => {
   const dataDir = dirHandle('Data', [fileHandle('KM_Speech1PL.mod'), fileHandle('Speech1.vdf'), dirHandle('ModVDF')]);
   const map = await gf.candidatesFromDir(dataDir);
