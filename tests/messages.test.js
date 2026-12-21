@@ -6,53 +6,16 @@ const m = require('../CoM_MOTD_Crowdin_PL_Injector/src/messages.js');
 const ids = s => (s.actions || []).map(a => a.id);
 const SELECT_HINT = "Open the game's Data folder, press Ctrl+A, then Open.";
 
-test('no folder, first: ask where the game is (Program Files decides folder or files)', () => {
+test('no folder (Chromium): choose the game folder straight away, no talk of Program Files', () => {
   const s = m.status.noFolder({ canPick: true });
-  assert.equal(s.title, '⚠️ Complete setup to hear the Polish voice lines');
-  assert.equal(s.message, 'Where is the game installed?');
-  assert.deepEqual(s.notes, [
-    "Not sure? In Steam, right-click the game → **Manage** → **Browse local files**: the window's address bar shows where it is. " +
-      "Steam's default library is in `C:\\Program Files (x86)\\Steam`.",
-  ]);
-  assert.deepEqual(s.actions.map(a => [a.id, a.label, a.kind]), [
-    ['where-program-files', 'In Program Files', undefined],
-    ['where-elsewhere', 'Somewhere else', undefined],
-    ['not-now', 'Not now', 'link'],
-  ]);
-  assert.equal(s.tone, 'info');
-});
-
-test('game elsewhere: choose the folder', () => {
-  const s = m.status.noFolder({ canPick: true, where: 'elsewhere' });
   assert.equal(s.title, '⚠️ Complete setup to hear the Polish voice lines');
   assert.equal(s.message, 'Choose the game folder: `…\\steamapps\\common\\TheChroniclesOfMyrtana`');
   assert.deepEqual(s.notes, ["Your browser will ask to let crowdin.com view its files: that's this player. The files are only read, never uploaded."]);
   assert.deepEqual(s.actions.map(a => [a.id, a.label, a.kind]), [
     ['choose-folder', 'Choose game folder', undefined],
-    ['where-program-files', 'My game is in Program Files', 'link'],
     ['not-now', 'Not now', 'link'],
   ]);
-});
-
-test('game in Program Files: exactly which files to select, and how to avoid it', () => {
-  const s = m.status.noFolder({ canPick: true, where: 'program-files' });
-  assert.equal(s.title, '⚠️ Complete setup to hear the Polish voice lines');
-  assert.equal(s.message, "Browsers can't open folders in Program Files, so select the game's files instead:");
-  assert.deepEqual(s.steps, [
-    'Click **Select files**.',
-    'Open `C:\\Program Files (x86)\\Steam\\steamapps\\common\\TheChroniclesOfMyrtana\\Data`.',
-    'Press **Ctrl+A** to select all the `.mod` files shown, then **Open**.',
-  ]);
-  assert.deepEqual(s.notes, [
-    'That picks the voice lines (`KM_Speech1PL.mod` to `KM_Speech6PL.mod`) and who speaks them (`KM_Scripts…mod`).',
-    'The browser forgets the files when the page reloads. To choose the folder once instead, move the game out of Program Files: ' +
-      'in Steam, right-click it → **Properties** → **Installed Files** → **Move install folder**.',
-  ]);
-  assert.deepEqual(s.actions.map(a => [a.id, a.label, a.kind]), [
-    ['select-files', 'Select files', undefined],
-    ['where-elsewhere', "My game isn't in Program Files", 'link'],
-    ['not-now', 'Not now', 'link'],
-  ]);
+  assert.equal(s.tone, 'info');
 });
 
 test('no folder picker (Firefox): straight to the file steps', () => {
@@ -63,7 +26,7 @@ test('no folder picker (Firefox): straight to the file steps', () => {
     "Open the game's `Data` folder (in Steam: right-click the game → **Manage** → **Browse local files**).",
     'Press **Ctrl+A** to select all the `.mod` files shown, then **Open**.',
   ]);
-  assert.deepEqual(s.notes, ['This browser forgets the files when the page reloads.']);
+  assert.deepEqual(s.notes, ["This browser can't keep the files: you'll select them again after every page reload. Chrome, Edge and Brave remember the game folder instead."]);
   assert.deepEqual(s.actions.map(a => a.id), ['select-files', 'not-now']);
   assert.equal(s.actions[0].title, SELECT_HINT);
 });
@@ -82,11 +45,17 @@ test('renew access suggests "Allow on every visit" and offers another folder', (
   assert.equal(s.tone, 'info');
 });
 
-test('picker cancelled: Program Files is the likely reason, with its way out', () => {
+test('picker came back empty: the browser refuses Program Files, so walk them through moving the game', () => {
   const c = m.status.pickerCancelled();
   assert.equal(c.title, 'No folder chosen');
-  assert.equal(c.message, 'If the browser said the folder "contains system files", the game is in Program Files, which browsers can\'t open.');
-  assert.deepEqual(c.actions.map(a => [a.id, a.label]), [['choose-folder', 'Choose game folder'], ['where-program-files', 'Select files instead']]);
+  assert.equal(c.message, 'Did the browser say the folder "contains system files"? Then the game is in Program Files, which browsers can\'t open. Move it out first:');
+  assert.deepEqual(c.steps, [
+    'In Steam, right-click the game → **Properties** → **Installed Files** → **Move install folder**.',
+    'Pick a library outside Program Files and wait for Steam to finish moving the game.',
+    'Click **Choose game folder** and pick the moved `TheChroniclesOfMyrtana` folder.',
+  ]);
+  assert.deepEqual(c.notes, ['No other library? Add one first: in Steam, **Settings** → **Storage** → **Add Drive**, with a folder such as `C:\\SteamLibrary`.']);
+  assert.deepEqual(c.actions.map(a => [a.id, a.label, a.kind]), [['choose-folder', 'Choose game folder', undefined], ['not-now', 'Not now', 'link']]);
   assert.equal(c.tone, 'warn');
 });
 

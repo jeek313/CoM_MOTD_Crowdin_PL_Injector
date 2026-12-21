@@ -7,7 +7,6 @@
   const LOG = '[CoM_MOTD_Crowdin_PL_Injector]';
   const LAST_VOICE_KEY = 'CoM_MOTD_PL.lastVoice';
   const SETUP_LATER_KEY = 'CoM_MOTD_PL.setupLater'; // "Not now": the user wants the Polish text only, for now
-  const GAME_WHERE_KEY = 'CoM_MOTD_PL.gameWhere';  // the setup's answer: 'program-files' or 'elsewhere'
 
   const canPick = gameFolder.supportsFolderPicker(root);
   const store = canPick ? gameFolder.createHandleStore() : null;
@@ -54,9 +53,8 @@
   }
 
   /** The first-run prompt, or after "Not now" just a quiet link back to it. */
-  /** The setup as far as the user got: the question, or the folder / file steps for their answer. */
   function setupStatus() {
-    return messages.status.noFolder({ canPick, where: storageGet(GAME_WHERE_KEY) });
+    return messages.status.noFolder({ canPick });
   }
 
   function promptSetup() {
@@ -176,9 +174,6 @@
       } else if (id === 'not-now') {
         storageSet(SETUP_LATER_KEY, '1');
         setFolderStatus(messages.status.setupLater());
-      } else if (id === 'where-program-files' || id === 'where-elsewhere') {
-        storageSet(GAME_WHERE_KEY, id === 'where-program-files' ? 'program-files' : 'elsewhere');
-        setFolderStatus(setupStatus());
       } else if (id === 'setup') {
         storageSet(SETUP_LATER_KEY, null);
         setFolderStatus(setupStatus());

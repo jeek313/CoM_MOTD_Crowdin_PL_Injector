@@ -15,69 +15,34 @@
     checkAgain: { id: 'check-again', label: 'Check again' },
     retry: { id: 'retry', label: 'Retry' },
     notNow: { id: 'not-now', label: 'Not now', kind: 'link' },
-    whereProgramFiles: { id: 'where-program-files', label: 'In Program Files' },
-    whereElsewhere: { id: 'where-elsewhere', label: 'Somewhere else' },
-    inProgramFiles: { id: 'where-program-files', label: 'My game is in Program Files', kind: 'link' },
-    notInProgramFiles: { id: 'where-elsewhere', label: "My game isn't in Program Files", kind: 'link' },
-    useFiles: { id: 'where-program-files', label: 'Select files instead' },
     setup: { id: 'setup', label: 'Set up voice lines', kind: 'link' },
   };
 
   // A status: {title?, message, steps? (numbered), actions?, link?, notes? (smaller, shown under the buttons), tone}. Text may mark
   // button names **bold** and paths `code` (see util.markup); action titles are plain tooltips.
   const status = {
-    /**
-     * The setup. With a folder picker it first asks where the game is: browsers can't open folders in Program
-     * Files, so those players are walked through selecting the files instead. @param where  the answer, if given
-     */
-    noFolder({ canPick, where = null }) {
+    /** The setup: choose the game folder (no folder picker, as in Firefox: select the Data files). */
+    noFolder({ canPick }) {
       const title = '⚠️ Complete setup to hear the Polish voice lines';
-      const selectSteps = dataStep => [
-        'Click **Select files**.',
-        dataStep,
-        'Press **Ctrl+A** to select all the `.mod` files shown, then **Open**.',
-      ];
       if (!canPick) {
         return {
           title,
           message: '',
-          steps: selectSteps("Open the game's `Data` folder (in Steam: right-click the game → **Manage** → **Browse local files**)."),
-          notes: ['This browser forgets the files when the page reloads.'],
-          actions: [ACTION.selectFiles, ACTION.notNow],
-          tone: 'info',
-        };
-      }
-      if (where === 'program-files') {
-        return {
-          title,
-          message: "Browsers can't open folders in Program Files, so select the game's files instead:",
-          steps: selectSteps('Open `C:\\Program Files (x86)\\Steam\\steamapps\\common\\TheChroniclesOfMyrtana\\Data`.'),
-          notes: [
-            'That picks the voice lines (`KM_Speech1PL.mod` to `KM_Speech6PL.mod`) and who speaks them (`KM_Scripts…mod`).',
-            'The browser forgets the files when the page reloads. To choose the folder once instead, move the game out of Program Files: ' +
-              'in Steam, right-click it → **Properties** → **Installed Files** → **Move install folder**.',
+          steps: [
+            'Click **Select files**.',
+            "Open the game's `Data` folder (in Steam: right-click the game → **Manage** → **Browse local files**).",
+            'Press **Ctrl+A** to select all the `.mod` files shown, then **Open**.',
           ],
-          actions: [ACTION.selectFiles, ACTION.notInProgramFiles, ACTION.notNow],
-          tone: 'info',
-        };
-      }
-      if (where === 'elsewhere') {
-        return {
-          title,
-          message: 'Choose the game folder: `…\\steamapps\\common\\TheChroniclesOfMyrtana`',
-          notes: ["Your browser will ask to let crowdin.com view its files: that's this player. The files are only read, never uploaded."],
-          actions: [ACTION.chooseFolder, ACTION.inProgramFiles, ACTION.notNow],
+          notes: ["This browser can't keep the files: you'll select them again after every page reload. Chrome, Edge and Brave remember the game folder instead."],
+          actions: [ACTION.selectFiles, ACTION.notNow],
           tone: 'info',
         };
       }
       return {
         title,
-        message: 'Where is the game installed?',
-        notes: [
-          "Not sure? In Steam, right-click the game → **Manage** → **Browse local files**: the window's address bar shows where it is. " +
-            "Steam's default library is in `C:\\Program Files (x86)\\Steam`.",
-        ],
-        actions: [ACTION.whereProgramFiles, ACTION.whereElsewhere, ACTION.notNow],
+        message: 'Choose the game folder: `…\\steamapps\\common\\TheChroniclesOfMyrtana`',
+        notes: ["Your browser will ask to let crowdin.com view its files: that's this player. The files are only read, never uploaded."],
+        actions: [ACTION.chooseFolder, ACTION.notNow],
         tone: 'info',
       };
     },
@@ -93,11 +58,22 @@
         tone: 'info',
       };
     },
+    /**
+     * The folder picker came back empty. Browsers refuse folders in Program Files ("contains system files") and the
+     * page only sees a cancel, so this assumes that's why. Selected files would be forgotten on every reload, so the
+     * way out is moving the game.
+     */
     pickerCancelled() {
       return {
         title: 'No folder chosen',
-        message: 'If the browser said the folder "contains system files", the game is in Program Files, which browsers can\'t open.',
-        actions: [ACTION.chooseFolder, ACTION.useFiles],
+        message: 'Did the browser say the folder "contains system files"? Then the game is in Program Files, which browsers can\'t open. Move it out first:',
+        steps: [
+          'In Steam, right-click the game → **Properties** → **Installed Files** → **Move install folder**.',
+          'Pick a library outside Program Files and wait for Steam to finish moving the game.',
+          'Click **Choose game folder** and pick the moved `TheChroniclesOfMyrtana` folder.',
+        ],
+        notes: ['No other library? Add one first: in Steam, **Settings** → **Storage** → **Add Drive**, with a folder such as `C:\\SteamLibrary`.'],
+        actions: [ACTION.chooseFolder, ACTION.notNow],
         tone: 'warn',
       };
     },

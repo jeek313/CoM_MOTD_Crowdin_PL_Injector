@@ -26,18 +26,19 @@ addons.mozilla.org (as an unlisted add-on).
 
 1. Install the **Polish voice lines**: they're a free DLC. In Steam, right-click the game → Properties → DLC → tick
    "Polish voice", and let it download.
-2. Open a string in the Crowdin editor. Under the Polish text the player asks **Where is the game installed?**
-   (Not sure? In Steam, right-click the game → Manage → Browse local files.)
-   - **Somewhere else:** click **Choose game folder** and pick `…\steamapps\common\TheChroniclesOfMyrtana` (its
-     Data folder, or your Steam library folder, works too). Your browser asks to let crowdin.com view the folder's
-     files: that's the extension, so allow it. After a browser restart the player asks you to click **Allow access**;
-     in the browser's prompt then, choose **Allow on every visit** so it stops asking.
-   - **In Program Files** (Steam's default, `C:\Program Files (x86)\Steam`): browsers won't open folders there, so the
-     player walks you through **Select files** instead: open the game's `Data` folder, press Ctrl+A (the dialog shows
-     only the `.mod` files), then Open. You'll need to do that again after each page reload; to avoid it, move the
-     game once (Steam: right-click it → Properties → Installed Files → Move install folder).
+2. Open a string in the Crowdin editor. Under the Polish text, click **Choose game folder** and pick
+   `…\steamapps\common\TheChroniclesOfMyrtana` (its Data folder, or your Steam library folder, works too). Your
+   browser asks to let crowdin.com view the folder's files: that's the extension, so allow it. After a browser restart
+   the player asks you to click **Allow access**; in the browser's prompt then, choose **Allow on every visit** so it
+   stops asking.
 
-Firefox can't open folders at all, so it goes straight to the **Select files** steps.
+**Game in `C:\Program Files`?** That's Steam's default library, and browsers refuse folders there ("contains system
+files"). Move the game once: in Steam, right-click it → Properties → Installed Files → Move install folder, and pick a
+library outside Program Files (no other library? Settings → Storage → Add Drive). The player shows these steps when the
+folder pick comes back empty.
+
+**Firefox** can't open folders, so it uses **Select files** (open the game's `Data` folder, Ctrl+A, Open) and forgets
+the files on every page reload. Chrome, Edge and Brave remember the folder.
 
 Don't need the voice? Click **Not now**; a small "Set up voice lines" link stays for later.
 
@@ -56,7 +57,7 @@ Don't need the voice? Click **Not now**; a small "Set up voice lines" link stays
 **Start the setup over:** in a Crowdin tab, open DevTools (F12) → Console, run this, then reload the page:
 
 ```js
-const r = indexedDB.open('CoM_MOTD_Crowdin_PL_Injector'); r.onsuccess = () => r.result.transaction('kv', 'readwrite').objectStore('kv').delete('gameFolder'); ['CoM_MOTD_PL.lastVoice', 'CoM_MOTD_PL.setupLater', 'CoM_MOTD_PL.gameWhere'].forEach(k => localStorage.removeItem(k));
+const r = indexedDB.open('CoM_MOTD_Crowdin_PL_Injector'); r.onsuccess = () => r.result.transaction('kv', 'readwrite').objectStore('kv').delete('gameFolder'); ['CoM_MOTD_PL.lastVoice', 'CoM_MOTD_PL.setupLater'].forEach(k => localStorage.removeItem(k));
 ```
 
 ## Development
