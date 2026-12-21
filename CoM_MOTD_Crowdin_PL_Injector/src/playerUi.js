@@ -39,7 +39,6 @@
     .pl-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; user-select: text; -webkit-user-select: text; }
     .pl-text.dim { color: var(--muted); font-style: italic; }
     .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
-    .controls[hidden] { display: none; }
     button {
       font: inherit; color: var(--text); background: var(--btn); border: 1px solid var(--border);
       border-radius: 4px; padding: 0 6px; height: 22px; cursor: pointer; line-height: 20px;
@@ -137,9 +136,9 @@
     plPage.slot = 'pl';
     host.append(plPage);
 
-    // One row: "PL" (it's the Polish voice), play, bar, time, voice switcher, speaker.
+    // One row: "PL" (it's the Polish voice), play, bar, time, voice switcher, speaker. Always shown, so the player is
+    // easy to spot; greyed out while nothing can play (no game folder yet, no recording, still loading).
     const controls = el(doc, 'div', 'controls');
-    controls.hidden = true;
     const plLabel = el(doc, 'span', 'pl-label', 'PL');
     plLabel.title = 'Polish text and voice line';
     const play = button(doc, 'play', null, 'Play');
@@ -288,13 +287,12 @@
         host.style.paddingLeft = v ? `${v}px` : '';
       },
 
-      /** The line to play: {fileName, voices?: number[], voice?, voiceTitles?: {[voice]: string}} or null (hides the row). */
+      /** The line to play: {fileName, voices?: number[], voice?, voiceTitles?: {[voice]: string}} or null (none). */
       setLine(nextLine) {
         line = nextLine;
         speaker = null;
         voiceMenu.hidden = true;
         voiceMenu.replaceChildren();
-        controls.hidden = !nextLine;
         renderWho();
         const list = nextLine && nextLine.voices && nextLine.voices.length >= 2 ? nextLine.voices : null;
         voices.hidden = !list;
