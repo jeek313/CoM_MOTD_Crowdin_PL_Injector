@@ -8,9 +8,7 @@
   const LAST_VOICE_KEY = 'CoM_MOTD_PL.lastVoice';
   const SETUP_LATER_KEY = 'CoM_MOTD_PL.setupLater'; // "Not now": the user wants the Polish text only, for now
 
-  const canPick = gameFolder.supportsFolderPicker(root);
-  const store = canPick ? gameFolder.createHandleStore() : null;
-  const copies = gameFolder.createCopyStore(); // selected files, kept so they survive page reloads
+  const copies = gameFolder.createCopyStore(); // the selected game files, kept so they survive page reloads
   const engine = playback.createPlaybackEngine();
   const polishGuard = util.createLatestGuard();
   const audioGuard = util.createLatestGuard();
@@ -26,13 +24,10 @@
     domFallbackFn: () => crowdinPage.readPolishFromDom(doc),
   });
 
-  let storedHandle = null;   // the remembered folder (Chromium)
-  let source = null;         // 'folder' | 'files' — where the current archives came from
-  let fromCopy = false;      // the archives are the browser's saved copy (a game update leaves it behind)
   let copyQueue = Promise.resolve(); // copy saves and clears, one at a time
   let index = null;          // voice index, once the archives are read
   let speakerMap = null;     // who speaks which line, once the game scripts are read
-  let folderStatus = null;   // about the game folder (shown when there's nothing more specific)
+  let folderStatus = null;   // about the game files (shown when there's nothing more specific)
   let lineStatus = null;     // about the current string's audio
   let current = { key: null, stringId: null };
   let entries = [];
@@ -58,7 +53,7 @@
 
   /** The first-run prompt, or after "Not now" just a quiet link back to it. */
   function setupStatus() {
-    return messages.status.noFolder({ canPick });
+    return messages.status.noFolder();
   }
 
   function promptSetup() {
@@ -80,25 +75,7 @@
     ui.setTheme(util.isDarkColor(backgroundOf(node || doc.body)) ? 'dark' : 'light');
   }
 
-  // ---------- game folder ----------
-
-  async function openFolder(handle) {
-    const token = folderGuard.next();
-    source = 'folder';
-    fromCopy = false;
-    setFolderStatus(messages.status.loading());
-    try {
-      const dataDir = await gameFolder.findDataDir(handle);
-      const candidates = dataDir ? await gameFolder.candidatesFromDir(dataDir) : new Map();
-      await useCandidates(candidates, token);
-    } catch (err) {
-      if (!folderGuard.isCurrent(token)) return;
-      console.warn(LOG, 'reading the game folder failed', err);
-      if (err && err.name === 'NotAllowedError') setFolderStatus(messages.status.renewAccess());
-      else if (err && (err.name === 'NotFoundError' || err.name === 'NotReadableError')) setFolderStatus(messages.status.stale({ canPick }));
-      else setFolderStatus({ message: `Couldn't read the game folder: ${(err && err.message) || err}`, tone: 'warn', actions: [{ id: 'choose-folder', label: 'Choose game folder' }] });
-    }
-  }
+  // ---------- game files ----------
 
   /** @returns {Promise<boolean>} true when the voice lines are ready to play (all archives, or some) */
   async function useCandidates(candidates, token = folderGuard.next()) {
@@ -107,10 +84,9 @@
     if (!folderGuard.isCurrent(token)) return false;
     speakerMap = null;
     partialDlc = evaluation.state === 'dlc-partial';
-    const how = { canPick, source };
     if (evaluation.state !== 'ready' && evaluation.state !== 'dlc-partial') {
       index = null;
-      setFolderStatus(messages.status.forEvaluation(evaluation, how));
+      setFolderStatus(messages.status.forEvaluation(evaluation));
       onStringChanged();
       return false;
     }
@@ -118,7 +94,7 @@
     if (!folderGuard.isCurrent(token)) return false;
     index = built;
     console.info(LOG, `indexed ${built.size} sounds from ${evaluation.archives.length} archives`);
-    setFolderStatus(messages.status.forEvaluation(evaluation, how));
+    setFolderStatus(messages.status.forEvaluation(evaluation));
     onStringChanged();
     loadSpeakers(candidates, token);
     return true;
@@ -146,7 +122,7 @@
     ui.setSpeaker(speakerMap ? speakers.describe(entry, speakerMap, { withVoice: !shared }) : null);
   }
 
-  // ---------- the copy (no folder access: Firefox, or a game under Program Files) ----------
+  // ---------- the copy of the selected files ----------
 
   function queueCopyWork(fn) {
     const run = copyQueue.then(fn, fn);
@@ -168,11 +144,6 @@
         await copies.save(files, { shouldStop: stale, onProgress: p => { if (!stale()) setFolderStatus(messages.status.copying(p)); } });
         if (stale()) return;
         console.info(LOG, `saved a copy of ${files.length} archives (${Date.now() - t0} ms)`);
-        fromCopy = true;
-        if (storedHandle) { // the copy is the newer choice
-          storedHandle = null;
-          try { await store.clear(); } catch (err) { console.warn(LOG, 'could not forget the folder', err); }
-        }
         setFolderStatus(settled);
       } catch (err) {
         if (stale() || (err && err.name === 'AbortError')) return;
@@ -184,19 +155,11 @@
     });
   }
 
-  /** Stops any copy in progress and removes the saved one (a folder was chosen instead). */
-  function dropCopy() {
-    copyGuard.next();
-    queueCopyWork(() => copies.clear()).catch(err => console.warn(LOG, 'could not remove the copy', err));
-  }
-
   /** @returns {Promise<boolean>} true when a saved copy was found and opened */
   async function openCopy() {
     let candidates = null;
     try { candidates = await copies.load(); } catch (err) { console.warn(LOG, 'could not read the saved copy', err); }
     if (!candidates) return false;
-    source = 'files';
-    fromCopy = true;
     await useCandidates(candidates);
     return true;
   }
@@ -205,8 +168,6 @@
     const files = Array.from(ui.fileInput.files || []);
     ui.fileInput.value = '';
     if (!files.length) return;
-    source = 'files';
-    fromCopy = false;
     const candidates = gameFolder.candidatesFromFiles(files);
     useCandidates(candidates).then(ready => { if (ready) keepCopy(candidates); }).catch(err => {
       console.warn(LOG, 'reading the selected files failed', err);
@@ -220,22 +181,6 @@
     try {
       if (id === 'select-files') {
         ui.fileInput.click(); // must stay synchronous: the browser only opens the dialog during the click
-      } else if (id === 'choose-folder') {
-        const handle = await gameFolder.pickGameFolder(root);
-        if (!handle) { setFolderStatus(messages.status.pickerCancelled()); return; }
-        storedHandle = handle;
-        try { await store.save(handle); } catch (err) { console.warn(LOG, 'could not remember the folder', err); }
-        dropCopy();
-        await openFolder(handle);
-      } else if (id === 'allow-access') {
-        if (!storedHandle) { setFolderStatus(setupStatus()); return; }
-        const state = await gameFolder.ensurePermission(storedHandle, { request: true });
-        if (state === 'granted') await openFolder(storedHandle);
-        else setFolderStatus(messages.status.renewAccess());
-      } else if (id === 'retry' || id === 'check-again') {
-        setLineStatus(null);
-        if (source === 'folder' && storedHandle) await openFolder(storedHandle);
-        else if (!(fromCopy && await openCopy())) { index = null; setFolderStatus(setupStatus()); onStringChanged(); }
       } else if (id === 'not-now') {
         storageSet(SETUP_LATER_KEY, '1');
         setFolderStatus(messages.status.setupLater());
@@ -245,7 +190,6 @@
       }
     } catch (err) {
       console.warn(LOG, `action ${id} failed`, err);
-      if (id === 'choose-folder') setFolderStatus(messages.status.pickerCancelled());
     }
   }
 
@@ -282,7 +226,7 @@
 
     if (!index || !key) return;
     entries = index.resolve(key);
-    if (!entries.length) { setLineStatus(messages.status.noLine(key, { partial: partialDlc, copy: fromCopy })); return; }
+    if (!entries.length) { setLineStatus(messages.status.noLine(key, { partial: partialDlc })); return; }
     loadEntry(messages.chooseEntry(entries, readLastVoice()), audioToken);
   }
 
@@ -305,7 +249,7 @@
       if (!audioGuard.isCurrent(token)) return;
       console.warn(LOG, `could not play ${entry.name} from ${entry.archive}`, err);
       const fileName = entry.name.replace(/\.WAV$/i, '');
-      setLineStatus(err && err.code === 'stale' ? messages.status.stale({ canPick }) : messages.status.playError(fileName, err));
+      setLineStatus(err && err.code === 'stale' ? messages.status.stale() : messages.status.playError(fileName, err));
     }
   }
 
@@ -386,17 +330,7 @@
     ui.fileInput.addEventListener('change', onFilesChosen);
     crowdinPage.observeEditor(doc, sync);
     sync();
-    if (canPick) {
-      try { storedHandle = await store.load(); } catch (err) { console.warn(LOG, 'could not read the remembered folder', err); }
-    }
-    if (!storedHandle) {
-      if (!(await openCopy())) promptSetup();
-      return;
-    }
-    let state = 'prompt';
-    try { state = await gameFolder.ensurePermission(storedHandle, { request: false }); } catch (_) { /* treat as prompt */ }
-    if (state === 'granted') await openFolder(storedHandle);
-    else setFolderStatus(messages.status.renewAccess());
+    if (!(await openCopy())) promptSetup();
   }
 
   init().catch(err => console.error(LOG, 'start-up failed', err));

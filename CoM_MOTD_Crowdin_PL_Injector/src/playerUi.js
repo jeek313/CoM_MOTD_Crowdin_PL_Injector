@@ -93,6 +93,9 @@
     .status .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
     .status .title + .actions, .status .msg + .actions, .status ol + .actions { margin-top: 3px; }
     .status .actions + .notes { margin-top: 3px; }
+    /* A one-line note keeps its link or button on the same line. */
+    .status.inline { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 10px; }
+    .status.inline .actions { margin-top: 0; }
     .status a { color: var(--accent); }
     .status button.link { border: 0; background: none; padding: 0; height: auto; color: var(--accent); text-decoration: underline; }
   `;
@@ -374,6 +377,7 @@
         const steps = status.steps || [], notes = status.notes || [];
         statusLine.classList.toggle('rich', !!status.title || steps.length > 0);
         statusLine.classList.toggle('callout', !!status.title);
+        statusLine.classList.toggle('inline', !status.title && !steps.length && !notes.length);
         if (status.title) statusLine.append(rich('div', 'title', status.title));
         if (status.message) statusLine.append(rich('div', 'msg', status.message));
         if (steps.length) statusLine.append(list('ol', 'steps', steps));

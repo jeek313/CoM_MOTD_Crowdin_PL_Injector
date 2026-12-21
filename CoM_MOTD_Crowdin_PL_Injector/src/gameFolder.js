@@ -1,5 +1,5 @@
-// Finds the game's Data folder, checks the voice archives, and remembers the chosen folder (or keeps a copy of the
-// archives when the browser can't open the folder: Firefox, or a game under Program Files).
+// Checks the selected game files and keeps a copy of the archives the player needs in the browser's storage, so they
+// survive page reloads (browsers can't keep folder access to Program Files, and Firefox has none at all).
 (function (root) {
   'use strict';
   const NS = (root.CoMPL = root.CoMPL || {});
@@ -11,7 +11,6 @@
 
   const DB_NAME = 'CoM_MOTD_Crowdin_PL_Injector';
   const STORE = 'kv';
-  const HANDLE_KEY = 'gameFolder';
   const COPY_KEY = 'gameCopy';                     // what the copy holds: {files: [{name, size}], savedAt}
   const COPY_FILE = name => `gameCopy:${name}`; // one key per archive
   const SCRIPTS = /^km_scripts.*\.mod$/i;
@@ -46,39 +45,6 @@
     else if ([...candidates.keys()].some(k => KM_MOD.test(k))) state = 'dlc-missing';
     else state = 'not-game';
     return { state, foundSpeech, archives: foundSpeech > 0 ? archives : [] };
-  }
-
-  async function listChildren(dirHandle) {
-    const dirs = new Map();
-    let hasKmMod = false;
-    for await (const child of dirHandle.values()) {
-      if (child.kind === 'directory') dirs.set(child.name.toLowerCase(), child);
-      else if (KM_MOD.test(child.name)) hasKmMod = true;
-    }
-    return { dirs, hasKmMod };
-  }
-
-  // From the folder the user picked down to Data: the game folder, or any Steam folder above it.
-  const DOWN_TO_DATA = ['steamapps', 'common', 'thechroniclesofmyrtana', 'data'];
-
-  /** Accepts the Data folder, the game folder, or steamapps\common, steamapps or the Steam library above it. */
-  async function findDataDir(handle) {
-    const top = await listChildren(handle);
-    if (top.hasKmMod) return handle;
-    for (let start = DOWN_TO_DATA.length - 1; start >= 0; start--) {
-      let dir = top.dirs.get(DOWN_TO_DATA[start]);
-      for (let i = start + 1; dir && i < DOWN_TO_DATA.length; i++) dir = (await listChildren(dir)).dirs.get(DOWN_TO_DATA[i]);
-      if (dir) return dir;
-    }
-    return null;
-  }
-
-  async function candidatesFromDir(dataDir) {
-    const map = new Map();
-    for await (const child of dataDir.values()) {
-      if (child.kind === 'file' && /\.mod$/i.test(child.name)) map.set(child.name.toLowerCase(), await child.getFile());
-    }
-    return map;
   }
 
   function candidatesFromFiles(files) {
@@ -127,7 +93,7 @@
   }
 
   /**
-   * A copy of the archives in the browser's storage for this site, so selected files survive page reloads. Saving
+   * A copy of the archives in the browser's storage for this site (crowdin.com), so selected files survive reloads. Saving
    * writes one archive per transaction (progress after each) and the list of files last, so a copy that stops
    * half-way is never used; on failure its pieces are removed. shouldStop() is asked before each file: a copy
    * superseded by a newer choice stops there (AbortError) and leaves its pieces to the next save or clear.
@@ -197,43 +163,9 @@
     return { save, load, clear };
   }
 
-  function createHandleStore(idb = root.indexedDB) {
-    const db = lazyDb(idb);
-    async function run(mode, fn) {
-      const tx = (await db()).transaction(STORE, mode);
-      return idbRequest(fn(tx.objectStore(STORE)));
-    }
-    return {
-      save: handle => run('readwrite', s => s.put(handle, HANDLE_KEY)).then(() => undefined),
-      load: () => run('readonly', s => s.get(HANDLE_KEY)).then(h => h || null),
-      clear: () => run('readwrite', s => s.delete(HANDLE_KEY)).then(() => undefined),
-    };
-  }
-
-  function supportsFolderPicker(win = root) {
-    return !!win && typeof win.showDirectoryPicker === 'function';
-  }
-
-  async function pickGameFolder(win = root) {
-    try {
-      return await win.showDirectoryPicker({ id: 'com-motd-game', mode: 'read' });
-    } catch (err) {
-      if (err && err.name === 'AbortError') return null;
-      throw err;
-    }
-  }
-
-  async function ensurePermission(handle, { request }) {
-    const opts = { mode: 'read' };
-    const state = await handle.queryPermission(opts);
-    if (state === 'granted' || !request) return state;
-    return handle.requestPermission(opts);
-  }
-
   const api = {
     SPEECH_ARCHIVES, SOUND_ARCHIVE,
-    evaluateArchives, findDataDir, candidatesFromDir, candidatesFromFiles, filesToKeep,
-    createHandleStore, createCopyStore, supportsFolderPicker, pickGameFolder, ensurePermission,
+    evaluateArchives, candidatesFromFiles, filesToKeep, createCopyStore,
   };
   NS.gameFolder = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
