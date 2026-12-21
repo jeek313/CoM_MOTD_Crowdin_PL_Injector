@@ -12,6 +12,17 @@
   const OP = { MOVI: 9, BL: 61, BE: 62, PUSHI: 64, PUSHV: 65, PUSHVI: 67, MOVS: 70, MOVVF: 72, PUSHVV: 245 };
   const ARG32 = new Set([61, 62, 64, 65, 67, 75, 76, 80]);
   const MAX_LISTED = 6;
+  // Voice constants end in a style when one actor has several voices (VOICE_ADAM_ZEJMO_BADASS).
+  const STYLES = { NORMAL: 'normal', BADASS: 'badass', OLDMAN: 'old man', OLD: 'old', SPECIAL: 'special' };
+
+  /** "VOICE_ADAM_ZEJMO_BADASS" -> "Adam Zejmo (badass)"; null for VOICE_UNUSED. The names have no diacritics. */
+  function actorName(constName) {
+    const words = constName.replace(/^VOICE_/, '').split('_').filter(Boolean);
+    if (!words.length || words.join('_') === 'UNUSED') return null;
+    const style = words.length > 1 && STYLES[words[words.length - 1]] ? STYLES[words.pop()] : null;
+    const name = words.map(w => w[0] + w.slice(1).toLowerCase()).join(' ');
+    return style ? `${name} (${style})` : name;
+  }
 
   function badScript() { return new Error('Not a compiled script file'); }
 
@@ -76,7 +87,7 @@
   }
 
   function emptyMap() {
-    return { speakerOf: () => null, charactersWithVoice: () => [], lines: 0 };
+    return { speakerOf: () => null, charactersWithVoice: () => [], actorOfVoice: () => null, lines: 0 };
   }
 
   /**
@@ -247,9 +258,18 @@
       if (!list.includes(n.name)) list.push(n.name);
     }
 
+    // Voice actors, from the voice constants (VOICE_CEZARY_ZAK = 18) the game has had since its December 2026 update.
+    const actors = new Map();
+    for (const s of syms) {
+      if (s.type !== T.INT || !(s.flags & F.CONST) || !/^VOICE_/.test(s.name) || !s.value || actors.has(s.value[0])) continue;
+      const actor = actorName(s.name);
+      if (actor) actors.set(s.value[0], actor);
+    }
+
     return {
       speakerOf: wavName => lines.get(String(wavName || '').trim().toUpperCase()) || null,
       charactersWithVoice: voice => (byVoice.get(voice) || []).slice(),
+      actorOfVoice: voice => actors.get(voice) || null,
       lines: lines.size,
     };
   }
@@ -262,10 +282,12 @@
     if (!entry || !map) return null;
     if (entry.voice != null) {
       const names = map.charactersWithVoice(entry.voice);
-      if (!names.length) return withVoice ? { text: `Voice ${entry.voice}`, title: '' } : null;
+      const actor = map.actorOfVoice ? map.actorOfVoice(entry.voice) : null;
+      const head = withVoice ? [`Voice ${entry.voice}`, actor].filter(Boolean).join(' · ') : actor;
+      if (!names.length) return head ? { text: head, title: '' } : null;
       const rest = names.length - MAX_LISTED;
       const list = `${names.slice(0, MAX_LISTED).join(', ')}${rest > 0 ? ` +${rest} more` : ''}`;
-      return { text: withVoice ? `Voice ${entry.voice}: ${list}` : list, title: names.join(', ') };
+      return { text: head ? `${head}: ${list}` : list, title: names.join(', ') };
     }
     const who = map.speakerOf(entry.name);
     return who ? { text: who.name, title: who.instance } : null;
@@ -303,7 +325,14 @@
     return null;
   }
 
-  const api = { parseDat, analyze, describe, scriptArchives, encodingFor, loadSpeakers };
+  /** A voice's tooltip in the voice list: its actor and all its characters. */
+  function voiceTitle(voice, map) {
+    if (!map) return '';
+    const actor = map.actorOfVoice ? map.actorOfVoice(voice) : null;
+    return [actor, map.charactersWithVoice(voice).join(', ')].filter(Boolean).join(': ');
+  }
+
+  const api = { parseDat, analyze, describe, voiceTitle, scriptArchives, encodingFor, loadSpeakers };
   NS.speakers = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);

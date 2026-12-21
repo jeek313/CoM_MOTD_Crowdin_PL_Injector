@@ -65,7 +65,8 @@ test('charactersWithVoice leaves out developer test characters', async () => {
 test('describe: dialog lines show the speaker, shared lines the voice\'s characters', async () => {
   const map = await analyzeScenario();
   assert.deepEqual(speakers.describe({ name: 'DIA_FREDRIK_ARMOURSALE_03_02.WAV', voice: null }, map), { text: 'Petra', title: 'NONE_6252_FREDRIK' });
-  assert.deepEqual(speakers.describe({ name: 'SVM_18_GUARDS.WAV', voice: 18 }, map), { text: 'Voice 18: Albyn, Měšťan', title: 'Albyn, Měšťan' });
+  assert.deepEqual(speakers.describe({ name: 'SVM_18_GUARDS.WAV', voice: 18 }, map), { text: 'Voice 18 · Cezary Zak: Albyn, Měšťan', title: 'Albyn, Měšťan' });
+  assert.deepEqual(speakers.describe({ name: 'SVM_2_GUARDS.WAV', voice: 2 }, map), { text: 'Voice 2 · Adam Zejmo (badass)', title: '' });
   assert.deepEqual(speakers.describe({ name: 'SVM_99_GUARDS.WAV', voice: 99 }, map), { text: 'Voice 99', title: '' });
   assert.equal(speakers.describe({ name: 'DIA_UNKNOWN_03_01.WAV', voice: null }, map), null);
   assert.equal(speakers.describe({ name: 'X.WAV', voice: null }, null), null);
@@ -73,9 +74,29 @@ test('describe: dialog lines show the speaker, shared lines the voice\'s charact
 
 test('describe can leave out the voice number (when the voice switcher already shows it)', async () => {
   const map = await analyzeScenario();
-  assert.deepEqual(speakers.describe({ name: 'SVM_18_GUARDS.WAV', voice: 18 }, map, { withVoice: false }), { text: 'Albyn, Měšťan', title: 'Albyn, Měšťan' });
+  assert.deepEqual(speakers.describe({ name: 'SVM_18_GUARDS.WAV', voice: 18 }, map, { withVoice: false }), { text: 'Cezary Zak: Albyn, Měšťan', title: 'Albyn, Měšťan' });
+  assert.deepEqual(speakers.describe({ name: 'SVM_2_GUARDS.WAV', voice: 2 }, map, { withVoice: false }), { text: 'Adam Zejmo (badass)', title: '' });
   assert.equal(speakers.describe({ name: 'SVM_99_GUARDS.WAV', voice: 99 }, map, { withVoice: false }), null);
   assert.deepEqual(speakers.describe({ name: 'DIA_FREDRIK_ARMOURSALE_03_02.WAV', voice: null }, map, { withVoice: false }), { text: 'Petra', title: 'NONE_6252_FREDRIK' });
+});
+
+// The game names each voice after its voice actor (VOICE_CEZARY_ZAK = 18), sometimes with a style.
+test('actorOfVoice names the voice actor from the voice constants', async () => {
+  const map = await analyzeScenario();
+  assert.equal(map.actorOfVoice(18), 'Cezary Zak');
+  assert.equal(map.actorOfVoice(2), 'Adam Zejmo (badass)');
+  assert.equal(map.actorOfVoice(48), 'Pawel Wierzbicki (old man)');
+  assert.equal(map.actorOfVoice(98), null); // VOICE_UNUSED
+  assert.equal(map.actorOfVoice(0), null);  // NO_VOICE is not an actor
+  assert.equal(map.actorOfVoice(99), null);
+});
+
+test('voiceTitle: the tooltip of a voice in the voice list', async () => {
+  const map = await analyzeScenario();
+  assert.equal(speakers.voiceTitle(18, map), 'Cezary Zak: Albyn, Měšťan');
+  assert.equal(speakers.voiceTitle(2, map), 'Adam Zejmo (badass)');
+  assert.equal(speakers.voiceTitle(99, map), '');
+  assert.equal(speakers.voiceTitle(18, null), '');
 });
 
 test('describe shortens long character lists', () => {

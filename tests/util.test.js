@@ -18,6 +18,14 @@ test('formatTime', () => {
   assert.equal(util.formatTime(NaN), '0:00');
 });
 
+// A line's length rounds up, so a 0.96 s line doesn't read "0:00 / 0:00" (as if nothing had loaded).
+test('formatTime can round up, for lengths', () => {
+  assert.equal(util.formatTime(0.96, { up: true }), '0:01');
+  assert.equal(util.formatTime(3.19, { up: true }), '0:04');
+  assert.equal(util.formatTime(3, { up: true }), '0:03');
+  assert.equal(util.formatTime(0, { up: true }), '0:00');
+});
+
 test('isDarkColor', () => {
   assert.equal(util.isDarkColor('rgb(255, 255, 255)'), false);
   assert.equal(util.isDarkColor('rgb(30, 30, 30)'), true);

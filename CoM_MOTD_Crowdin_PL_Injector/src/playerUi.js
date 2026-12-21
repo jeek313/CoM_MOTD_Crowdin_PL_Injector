@@ -1,5 +1,6 @@
-// The player: the Polish line, then one compact row (play, seek bar, time, voice switcher, speaker), then a
-// status line when there is something to say. No box: it reads as a second source line under the English text.
+// The player: the Polish line (starting exactly under the English text), then one compact row ("PL", play,
+// seek bar, time, voice switcher, speaker), then a status line when there is something to say. No box: it
+// reads as a second source line under the English text.
 // Lives in a shadow root so Crowdin's CSS and ours never mix, and never takes focus from Crowdin's
 // translation box. The one exception is the Polish text: it stays in the page (slotted in), so glossary
 // terms marked in it get Crowdin's own styling and hover card, as in the English line, and it can be selected.
@@ -12,6 +13,11 @@
 
   const HOST_ID = 'com-motd-pl-injector';
   const MAX_INDENT = 48;
+  // Play and pause as drawn icons: text glyphs (▶ ❚❚) sit off-centre in a round button, by a different
+  // amount in every font. The triangle's centroid is the button's centre.
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const ICON_PLAY = 'M9 6.5v11l9-5.5z';
+  const ICON_PAUSE = 'M7.5 6h3v12h-3zm6 0h3v12h-3z';
 
   const CSS = `
     :host { all: initial; display: block; box-sizing: border-box; margin: 2px 0 10px; }
@@ -27,11 +33,10 @@
     * { box-sizing: border-box; }
     .box {
       font: 12px/1.4 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--text);
-      display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; row-gap: 4px; align-items: baseline;
+      display: flex; flex-direction: column; gap: 4px; min-width: 0;
     }
-    .box > :not(.pl-label) { grid-column: 2; }
-    .pl-label { grid-column: 1; font-weight: 600; font-size: 10px; letter-spacing: .04em; color: var(--muted); }
-    .pl-text { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; user-select: text; -webkit-user-select: text; }
+    .pl-label { flex: none; font-weight: 600; font-size: 10px; letter-spacing: .04em; color: var(--muted); }
+    .pl-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; user-select: text; -webkit-user-select: text; }
     .pl-text.dim { color: var(--muted); font-style: italic; }
     .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
     .controls[hidden] { display: none; }
@@ -43,10 +48,11 @@
     button:disabled { opacity: .45; cursor: default; }
     .play {
       width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; flex: none;
-      background: var(--accent); color: var(--on-accent); font-size: 10px; line-height: 24px;
+      background: var(--accent); color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center;
     }
+    .play svg { width: 16px; height: 16px; display: block; fill: currentColor; }
     .play:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
-    .bar { position: relative; flex: 1 1 120px; max-width: 360px; min-width: 60px; height: 16px; cursor: pointer; }
+    .bar { position: relative; flex: 1 1 80px; max-width: 360px; min-width: 60px; height: 16px; cursor: pointer; }
     .bar.disabled { cursor: default; opacity: .45; }
     .track, .fill { position: absolute; left: 0; top: 7px; height: 3px; border-radius: 2px; }
     .track { right: 0; background: var(--track); }
@@ -60,7 +66,7 @@
     .voices[hidden] { display: none; }
     .voice-step { padding: 0 5px; }
     .who {
-      flex: 1 1 120px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500;
+      flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500;
     }
     .who.file-only { color: var(--muted); font-weight: 400; }
     .voice-menu { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -90,6 +96,16 @@
     return node;
   }
 
+  function icon(doc, path) {
+    const svg = doc.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const p = doc.createElementNS(SVG_NS, 'path');
+    p.setAttribute('d', path);
+    svg.append(p);
+    return svg;
+  }
+
   function button(doc, cls, text, label) {
     const b = noFocus(el(doc, 'button', cls, text));
     b.type = 'button';
@@ -113,7 +129,6 @@
     const box = el(doc, 'div', 'box');
 
     // Polish line: the text itself lives in the page (plPage), shown through a slot.
-    const plLabel = el(doc, 'span', 'pl-label', 'PL');
     const plText = el(doc, 'span', 'pl-text dim');
     const slot = el(doc, 'slot');
     slot.name = 'pl';
@@ -122,10 +137,13 @@
     plPage.slot = 'pl';
     host.append(plPage);
 
-    // One row: play, bar, time, voice switcher, speaker.
+    // One row: "PL" (it's the Polish voice), play, bar, time, voice switcher, speaker.
     const controls = el(doc, 'div', 'controls');
     controls.hidden = true;
-    const play = button(doc, 'play', '▶', 'Play');
+    const plLabel = el(doc, 'span', 'pl-label', 'PL');
+    plLabel.title = 'Polish text and voice line';
+    const play = button(doc, 'play', null, 'Play');
+    play.append(icon(doc, ICON_PLAY));
     play.addEventListener('click', () => handlers.onToggle());
 
     const bar = noFocus(el(doc, 'div', 'bar'));
@@ -146,7 +164,7 @@
     voices.append(prev, voiceBtn, next);
 
     const who = el(doc, 'span', 'who');
-    controls.append(play, bar, time, voices, who);
+    controls.append(plLabel, play, bar, time, voices, who);
 
     // The voice list opens in the flow under the row (a floating list would be cut off by Crowdin's panel).
     const voiceMenu = el(doc, 'div', 'voice-menu');
@@ -164,7 +182,7 @@
     fileInput.accept = '.mod';
     fileInput.hidden = true;
 
-    box.append(plLabel, plText, controls, voiceMenu, statusLine, fileInput);
+    box.append(plText, controls, voiceMenu, statusLine, fileInput);
     shadow.append(style, box);
 
     // The player sits inside Crowdin's own panels: keep its clicks away from Crowdin's handlers, and keep the
@@ -264,14 +282,9 @@
         renderPolish();
       },
 
-      /**
-       * Where the English text starts, in px from the player's left edge: the Polish text starts there too,
-       * with "PL" in the margin before it (or as far right as there is room for).
-       */
+      /** Where the English text starts, in px from the player's left edge: the Polish text starts there too. */
       setIndent(px) {
-        const padding = parseFloat(host.style.paddingLeft) || 0;
-        const lead = plText.getBoundingClientRect().left - host.getBoundingClientRect().left - padding; // "PL" + gap
-        const v = Math.max(0, Math.min(MAX_INDENT, Math.round((Number(px) || 0) - lead)));
+        const v = Math.max(0, Math.min(MAX_INDENT, Math.round(Number(px) || 0)));
         host.style.paddingLeft = v ? `${v}px` : '';
       },
 
@@ -304,7 +317,7 @@
       },
 
       setTime(position, duration) {
-        time.textContent = `${util.formatTime(position)} / ${util.formatTime(duration)}`;
+        time.textContent = `${util.formatTime(position)} / ${util.formatTime(duration, { up: true })}`;
         const pct = duration > 0 ? Math.min(100, Math.max(0, (position / duration) * 100)) : 0;
         fill.style.width = pct + '%';
         head.style.left = pct + '%';
@@ -312,7 +325,7 @@
       },
 
       setPlaying(playing) {
-        play.textContent = playing ? '❚❚' : '▶';
+        play.replaceChildren(icon(doc, playing ? ICON_PAUSE : ICON_PLAY));
         play.setAttribute('aria-label', playing ? 'Pause' : 'Play');
       },
 

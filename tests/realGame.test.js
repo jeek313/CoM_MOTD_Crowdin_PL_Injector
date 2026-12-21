@@ -46,6 +46,6 @@ test('real scripts: speakers of known lines', { skip: skipScripts }, async () =>
   assert.equal(map.speakerOf('DIA_FREDRIK_ARMOURSALE_03_02.WAV').name, 'Petra');
   assert.equal(map.speakerOf('DIA_FREDRIK_AFTERBASTIAN_KNOWJORN_03_02.WAV').name, 'Petra');
   assert.ok(map.charactersWithVoice(18).includes('Albyn'));
-  assert.match(describe({ name: 'SVM_18_GUARDS.WAV', voice: 18 }, map).text, /^Voice 18: .*Albyn/);
+  assert.match(describe({ name: 'SVM_18_GUARDS.WAV', voice: 18 }, map).text, /^Voice 18 · Cezary Zak: .*Albyn/);
   console.log(`speakers: ${map.lines} lines in ${took} ms`);
 });

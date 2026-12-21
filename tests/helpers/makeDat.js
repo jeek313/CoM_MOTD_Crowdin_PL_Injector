@@ -91,6 +91,11 @@ function buildScenario() {
   const NPC_DEFAULT = b.sym({ name: 'NPC_DEFAULT', type: t.PROTOTYPE, parent: C_NPC });
 
   const VOICE_CEZARY_ZAK = b.sym({ name: 'VOICE_CEZARY_ZAK', type: t.INT, flags: f.CONST, value: [18] });
+  // More voice constants, named after the voice actor and sometimes a style; nobody in this world uses them.
+  b.sym({ name: 'VOICE_ADAM_ZEJMO_BADASS', type: t.INT, flags: f.CONST, value: [2] });
+  b.sym({ name: 'VOICE_PAWEL_WIERZBICKI_OLDMAN', type: t.INT, flags: f.CONST, value: [48] });
+  b.sym({ name: 'VOICE_UNUSED', type: t.INT, flags: f.CONST, value: [98] });
+  b.sym({ name: 'NO_VOICE', type: t.INT, flags: f.CONST, value: [0] });
   /** @param voice  a number, or {constant: symbol index} */
   const npc = (name, display, voice) => {
     const i = b.sym({ name, type: t.INSTANCE, flags: f.CONST, parent: NPC_DEFAULT });

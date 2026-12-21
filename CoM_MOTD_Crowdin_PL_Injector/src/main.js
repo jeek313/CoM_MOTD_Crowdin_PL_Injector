@@ -130,7 +130,7 @@
   function showLine(entry) {
     const shared = entries.length > 1;
     const voiceTitles = {};
-    if (shared && speakerMap) for (const e of entries) voiceTitles[e.voice] = speakerMap.charactersWithVoice(e.voice).join(', ');
+    if (shared && speakerMap) for (const e of entries) voiceTitles[e.voice] = speakers.voiceTitle(e.voice, speakerMap);
     ui.setLine({ fileName: entry.name.replace(/\.WAV$/i, ''), voices: shared ? entries.map(e => e.voice) : null, voice: entry.voice, voiceTitles });
     ui.setSpeaker(speakerMap ? speakers.describe(entry, speakerMap, { withVoice: !shared }) : null);
   }

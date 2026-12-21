@@ -20,8 +20,9 @@
     };
   }
 
-  function formatTime(seconds) {
-    const s = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
+  /** m:ss, rounded down (positions) or, with up: true, up (lengths: a 0.96 s line is 0:01, not 0:00). */
+  function formatTime(seconds, { up = false } = {}) {
+    const s = Number.isFinite(seconds) && seconds > 0 ? (up ? Math.ceil(seconds - 0.001) : Math.floor(seconds)) : 0;
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   }
 
