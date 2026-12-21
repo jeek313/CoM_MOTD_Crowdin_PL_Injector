@@ -13,6 +13,10 @@ A browser extension for translators of **The Chronicles of Myrtana: Archolos** o
 
 The name after the time is who speaks the line; hover it to see the character's ID in the game's scripts.
 
+![A shared SVM line with the voice switcher marked and its menu of 97 voices open; hovering voice 5 shows "Izabela Gawlas: Eva, Ambrosia, Mia, Jil, Esti"](docs/images/voices.png)
+
+On a shared line, click the voice switcher to pick another voice; hover a voice to see its actor and characters.
+
 Nothing is uploaded: the game files are only read, in your browser. The extension asks for no browser permissions.
 It works the same in Chrome, Edge, Brave, Opera and Firefox.
 
