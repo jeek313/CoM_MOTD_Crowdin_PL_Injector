@@ -31,7 +31,7 @@
      * Files, so those players are walked through selecting the files instead. @param where  the answer, if given
      */
     noFolder({ canPick, where = null }) {
-      const title = 'Hear the Polish voice lines';
+      const title = '⚠️ Complete setup to hear the Polish voice lines';
       const selectSteps = dataStep => [
         'Click **Select files**.',
         dataStep,

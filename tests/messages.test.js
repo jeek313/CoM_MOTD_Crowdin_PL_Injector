@@ -8,7 +8,7 @@ const SELECT_HINT = "Open the game's Data folder, press Ctrl+A, then Open.";
 
 test('no folder, first: ask where the game is (Program Files decides folder or files)', () => {
   const s = m.status.noFolder({ canPick: true });
-  assert.equal(s.title, 'Hear the Polish voice lines');
+  assert.equal(s.title, '⚠️ Complete setup to hear the Polish voice lines');
   assert.equal(s.message, 'Where is the game installed?');
   assert.deepEqual(s.notes, [
     "Not sure? In Steam, right-click the game → **Manage** → **Browse local files**: the window's address bar shows where it is. " +
@@ -24,7 +24,7 @@ test('no folder, first: ask where the game is (Program Files decides folder or f
 
 test('game elsewhere: choose the folder', () => {
   const s = m.status.noFolder({ canPick: true, where: 'elsewhere' });
-  assert.equal(s.title, 'Hear the Polish voice lines');
+  assert.equal(s.title, '⚠️ Complete setup to hear the Polish voice lines');
   assert.equal(s.message, 'Choose the game folder: `…\\steamapps\\common\\TheChroniclesOfMyrtana`');
   assert.deepEqual(s.notes, ["Your browser will ask to let crowdin.com view its files: that's this player. The files are only read, never uploaded."]);
   assert.deepEqual(s.actions.map(a => [a.id, a.label, a.kind]), [
@@ -36,7 +36,7 @@ test('game elsewhere: choose the folder', () => {
 
 test('game in Program Files: exactly which files to select, and how to avoid it', () => {
   const s = m.status.noFolder({ canPick: true, where: 'program-files' });
-  assert.equal(s.title, 'Hear the Polish voice lines');
+  assert.equal(s.title, '⚠️ Complete setup to hear the Polish voice lines');
   assert.equal(s.message, "Browsers can't open folders in Program Files, so select the game's files instead:");
   assert.deepEqual(s.steps, [
     'Click **Select files**.',
@@ -57,7 +57,7 @@ test('game in Program Files: exactly which files to select, and how to avoid it'
 
 test('no folder picker (Firefox): straight to the file steps', () => {
   const s = m.status.noFolder({ canPick: false });
-  assert.equal(s.title, 'Hear the Polish voice lines');
+  assert.equal(s.title, '⚠️ Complete setup to hear the Polish voice lines');
   assert.deepEqual(s.steps, [
     'Click **Select files**.',
     "Open the game's `Data` folder (in Steam: right-click the game → **Manage** → **Browse local files**).",
