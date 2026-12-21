@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CoM_MOTD_Crowdin_PL_Injector",
-  "version": "1.0.0",
+  "version": "2.0",
   "description": "Shows the Polish text and plays the Polish voice line (with its speaker) from your local Archolos install in the Crowdin editor.",
   "content_scripts": [
     {
