@@ -55,7 +55,7 @@
     .voice-menu {
       position: absolute; top: 100%; right: 0; z-index: 10; margin-top: 4px; padding: 6px;
       background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
-      display: grid; grid-template-columns: repeat(6, auto); gap: 4px; max-width: 320px; max-height: 220px; overflow: auto;
+      display: grid; grid-template-columns: repeat(6, auto); gap: 4px; max-height: 220px; overflow-x: hidden; overflow-y: auto;
       box-shadow: 0 4px 14px rgba(0,0,0,.18);
     }
     .voice-menu[hidden] { display: none; }
@@ -149,6 +149,11 @@
     box.append(pl, controls, file, statusLine, fileInput);
     shadow.append(style, box);
 
+    // The player sits inside Crowdin's own panels: keep its clicks away from Crowdin's handlers.
+    for (const type of ['mousedown', 'mouseup', 'click', 'dblclick', 'pointerdown', 'pointerup']) {
+      host.addEventListener(type, e => e.stopPropagation());
+    }
+
     // Close the voice menu on any click outside it.
     doc.addEventListener('mousedown', e => {
       if (!voiceMenu.hidden && !e.composedPath().includes(voices)) voiceMenu.hidden = true;
@@ -166,8 +171,9 @@
       dragging = true;
       handlers.onSeek(fractionAt(e.clientX));
     });
-    doc.addEventListener('mousemove', e => { if (dragging) handlers.onSeek(fractionAt(e.clientX)); });
-    doc.addEventListener('mouseup', () => { dragging = false; });
+    // Capture phase, so a release over the player itself (whose events stop at the host) still ends the drag.
+    doc.addEventListener('mousemove', e => { if (dragging) handlers.onSeek(fractionAt(e.clientX)); }, true);
+    doc.addEventListener('mouseup', () => { dragging = false; }, true);
 
     let line = null;
 

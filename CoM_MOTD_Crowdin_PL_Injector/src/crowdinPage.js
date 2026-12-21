@@ -10,6 +10,9 @@
       marker: '#translation_container',
       key: '#source_context_container .string-key-container--text',
       stringId: '#source_phrase_container[data-translation-id]',
+      // The player sits right above the "CONTEXT / REQUEST" header, under the English source text.
+      contextHeader: '#translation_container .editor-current-translation-source > .context_separator',
+      sourceText: '#translation_container .editor-current-translation-source > .editor-source-container',
       anchor: '#translation_container',
     },
     sideBySide: {
@@ -60,14 +63,25 @@
     return null;
   }
 
+  const placeBefore = el => (el && el.parentElement ? { parent: el.parentElement, before: el } : null);
+  const placeAfter = el => (el && el.parentElement ? { parent: el.parentElement, before: el.nextElementSibling } : null);
+
+  /** Where the player goes: right above the string's context (falling back to near the source text). */
   function findAnchor(doc, view) {
-    const el = view === 'comfortable'
-      ? doc.querySelector(SELECTORS.comfortable.anchor)
-      : view === 'side-by-side'
-        ? doc.querySelector(SELECTORS.sideBySide.selectedCell)
-        : null;
-    if (!el || !el.parentElement) return null;
-    return { parent: el.parentElement, before: el.nextElementSibling };
+    if (view === 'comfortable') {
+      const sel = SELECTORS.comfortable;
+      return placeBefore(doc.querySelector(sel.contextHeader)) ||
+        placeAfter(doc.querySelector(sel.sourceText)) ||
+        placeAfter(doc.querySelector(sel.anchor));
+    }
+    if (view === 'side-by-side') {
+      const sel = SELECTORS.sideBySide;
+      const cell = doc.querySelector(sel.selectedCell);
+      const row = cell && cell.closest(sel.row);
+      if (!row) return null;
+      return placeBefore(row.querySelector(sel.key)) || placeAfter(cell);
+    }
+    return null;
   }
 
   /** "text…\nLanguage" (the innerText of one "Other languages" item) -> {text, language} */
