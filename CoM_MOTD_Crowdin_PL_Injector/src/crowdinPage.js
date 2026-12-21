@@ -89,7 +89,8 @@
     return null;
   }
 
-  function sourceElement(doc, view) {
+  /** The English source text of the current string, in either view. */
+  function sourceElement(doc, view = detectView(doc)) {
     if (view === 'comfortable') return doc.querySelector(SELECTORS.comfortable.sourcePhrase);
     if (view === 'side-by-side') {
       const sel = SELECTORS.sideBySide;
@@ -154,7 +155,7 @@
   }
 
   const api = {
-    SELECTORS, TERM_MARK, detectView, readCurrentString, findAnchor, readSourceTerms,
+    SELECTORS, TERM_MARK, detectView, readCurrentString, findAnchor, sourceElement, readSourceTerms,
     parseLanguageItem, pickPolish, readPolishFromDom, observeEditor,
   };
   NS.crowdinPage = api;

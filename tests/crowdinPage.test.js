@@ -91,3 +91,13 @@ test('the mark selector skips the player\'s own copies', () => {
   assert.match(page.TERM_MARK, /\.term_item/);
   assert.match(page.TERM_MARK, /:not\(\[data-com-motd-copy\]\)/);
 });
+
+test('sourceElement: the English source of the current view', () => {
+  const phrase = { name: 'source phrase' };
+  assert.equal(page.sourceElement(fakeDoc({ [C.marker]: {}, [C.sourcePhrase]: phrase })), phrase);
+  const rowSource = { name: 'row source' };
+  const row = { querySelector: s => (s === S.sourceText ? rowSource : null) };
+  const cell = { closest: s => (s === S.row ? row : null) };
+  assert.equal(page.sourceElement(fakeDoc({ [S.marker]: {}, [S.selectedCell]: cell })), rowSource);
+  assert.equal(page.sourceElement(fakeDoc({})), null);
+});

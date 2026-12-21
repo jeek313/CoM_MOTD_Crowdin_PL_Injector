@@ -205,9 +205,20 @@
       return span;
     }
 
+    let look = null; // the English text's font and colour, copied onto the Polish text
+
+    function applyLook(ok) {
+      const s = plPage.style;
+      for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing']) s[k] = (look && look[k]) || '';
+      // The loading / unavailable notes keep the box's own muted italic look.
+      s.fontStyle = (ok && look && look.fontStyle) || '';
+      s.color = (ok && look && look.color) || '';
+    }
+
     function renderPolish() {
       const ok = polish.state === 'ok' && !!polish.text;
       plText.classList.toggle('dim', !ok);
+      applyLook(ok);
       if (!ok) {
         plPage.textContent = polish.state === 'loading' ? 'Loading Polish text…' : messages.POLISH_UNAVAILABLE;
         return;
@@ -228,6 +239,12 @@
       /** Glossary terms Crowdin marked in the English line, to mark in the Polish line too. */
       setTerms(next) {
         terms = next || [];
+        renderPolish();
+      },
+
+      /** The English text's font and colour ({fontFamily, fontSize, …, color} or null), for the Polish text. */
+      setTextStyle(next) {
+        look = next || null;
         renderPolish();
       },
 

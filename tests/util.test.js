@@ -32,3 +32,15 @@ test('debounce runs once after the last call', async () => {
   await new Promise(r => setTimeout(r, 60));
   assert.equal(calls, 1);
 });
+
+test('textStyle keeps the font and colour of a computed style', () => {
+  const computed = {
+    fontFamily: 'Roboto, Arial, sans-serif', fontSize: '15px', fontWeight: '400', fontStyle: 'normal',
+    lineHeight: '22px', letterSpacing: 'normal', color: 'rgba(38, 50, 56, 0.87)', backgroundColor: 'white', margin: '4px',
+  };
+  assert.deepEqual(util.textStyle(computed), {
+    fontFamily: 'Roboto, Arial, sans-serif', fontSize: '15px', fontWeight: '400', fontStyle: 'normal',
+    lineHeight: '22px', letterSpacing: 'normal', color: 'rgba(38, 50, 56, 0.87)',
+  });
+  assert.equal(util.textStyle(null), null);
+});

@@ -38,7 +38,17 @@
     return luminance < 0.5;
   }
 
-  const api = { createLatestGuard, debounce, formatTime, isDarkColor };
+  const TEXT_STYLE = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'color'];
+
+  /** The font and colour of a computed style, to give another element the same look. */
+  function textStyle(computed) {
+    if (!computed) return null;
+    const out = {};
+    for (const k of TEXT_STYLE) out[k] = computed[k];
+    return out;
+  }
+
+  const api = { createLatestGuard, debounce, formatTime, isDarkColor, textStyle };
   NS.util = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);

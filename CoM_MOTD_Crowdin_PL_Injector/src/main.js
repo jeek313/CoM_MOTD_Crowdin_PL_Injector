@@ -34,6 +34,7 @@
   let currentEntry = null;
   let lastAnchorParent = null;
   let termsSeen = '';        // the English line's glossary marks last passed to the player
+  let lookSeen = '';         // the English text's font and colour last passed to the player
 
   const ui = playerUi.createPlayerUi(doc, { onToggle, onSeek, onVoiceStep, onVoicePick, onAction });
 
@@ -267,6 +268,11 @@
     const terms = crowdinPage.readSourceTerms(doc);
     const seen = terms.map(t => `${t.uid}:${t.text}`).join('|');
     if (seen !== termsSeen) { termsSeen = seen; ui.setTerms(terms); }
+    // The Polish text looks like the English text (font, size, colour; follows Crowdin's theme too).
+    const src = crowdinPage.sourceElement(doc);
+    const look = src ? util.textStyle(root.getComputedStyle(src)) : null;
+    const lookKey = JSON.stringify(look);
+    if (lookKey !== lookSeen) { lookSeen = lookKey; ui.setTextStyle(look); }
   }
 
   // ---------- start ----------
