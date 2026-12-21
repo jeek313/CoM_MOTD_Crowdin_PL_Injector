@@ -9,6 +9,8 @@ A browser extension for translators of **The Chronicles of Myrtana: Archolos** o
   length, and **who speaks** the line. Lines shared by many characters (`SVM_…`) get a voice switcher; each voice
   lists its voice actor and characters, e.g. "Voice 18 · Cezary Zak: Měšťan, Ergo, Albyn, Kanálník".
 
+![The Polish text and the voice-line player under the English source string in the Crowdin editor](docs/images/player.png)
+
 Nothing is uploaded: the game files are only read, in your browser. The extension asks for no browser permissions.
 It works the same in Chrome, Edge, Brave, Opera and Firefox.
 
@@ -19,10 +21,15 @@ Download it from the [latest release](https://github.com/jeek313/CoM_MOTD_Crowdi
 **Firefox (128 or newer):** open `CoM_MOTD_Crowdin_PL_Injector-<version>.xpi` (or drag it onto a Firefox window) and
 click **Add**. Firefox installs new versions by itself.
 
-**Chrome, Edge, Brave, Opera:** unzip `CoM_MOTD_Crowdin_PL_Injector-<version>.zip` to a folder you'll keep, open
-`chrome://extensions` (Edge: `edge://extensions`), turn on **Developer mode**, click **Load unpacked** and pick the
-folder that contains `manifest.json`. To update, download the new zip, replace the folder's contents and click the
-extension's reload button.
+**Chrome, Edge, Brave, Opera:**
+
+1. Unzip `CoM_MOTD_Crowdin_PL_Injector-<version>.zip` to a folder you'll keep.
+2. Open `chrome://extensions` (Edge: `edge://extensions`) and turn on **Developer mode**.
+3. Click **Load unpacked** and pick the folder that contains `manifest.json`.
+
+![chrome://extensions with Developer mode (step 2) and Load unpacked (step 3) marked](docs/images/load-unpacked.png)
+
+To update, download the new zip, replace the folder's contents and click the extension's reload button.
 
 ## First-time setup
 
@@ -31,6 +38,8 @@ extension's reload button.
 2. Open a string in the Crowdin editor. Under the Polish text, click **Select files**, open the game's `Data` folder
    (in Steam: right-click the game → Manage → Browse local files), press **Ctrl+A** to select all the `.mod` files
    shown, then **Open**. This works wherever the game is installed, Program Files included.
+
+![The setup box under the Polish text, with the Select files button](docs/images/setup.png)
 
 Your browser then keeps a copy of the voice lines (the six speech archives, the sound effects and the scripts: about
 2.5 GB, in its storage for crowdin.com), so you do this only once. The lines play while the copy is being saved.
