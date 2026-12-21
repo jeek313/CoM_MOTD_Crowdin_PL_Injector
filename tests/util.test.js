@@ -52,3 +52,13 @@ test('textStyle keeps the font and colour of a computed style', () => {
   });
   assert.equal(util.textStyle(null), null);
 });
+
+// Status messages mark button names **bold** and paths `code`; the player turns them into styled text.
+test('markup splits text into plain, bold and code pieces', () => {
+  assert.deepEqual(util.markup('Click **Check again** in `C:\\Games`.'), [
+    { text: 'Click ' }, { text: 'Check again', bold: true }, { text: ' in ' }, { text: 'C:\\Games', code: true }, { text: '.' },
+  ]);
+  assert.deepEqual(util.markup('plain'), [{ text: 'plain' }]);
+  assert.deepEqual(util.markup(''), []);
+  assert.deepEqual(util.markup('a * b ** c ` d'), [{ text: 'a * b ** c ` d' }]); // unpaired marks stay text
+});

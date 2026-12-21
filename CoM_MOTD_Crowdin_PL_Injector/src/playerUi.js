@@ -24,11 +24,11 @@
     :host([hidden]) { display: none; }
     :host {
       --text: #1f2329; --muted: #6b7280; --accent: #2f6fde; --on-accent: #fff; --track: #d5d9e0;
-      --btn: #ffffff; --btn-hover: #eef1f5; --border: #dcdfe4; --warn: #9a5b00;
+      --btn: #ffffff; --btn-hover: #eef1f5; --border: #dcdfe4; --warn: #9a5b00; --code: #eef1f5;
     }
     :host([data-theme="dark"]) {
       --text: #e6e8eb; --muted: #9aa1ab; --accent: #6ea0ff; --on-accent: #10131a; --track: #454b55;
-      --btn: #2c3138; --btn-hover: #363c45; --border: #3a3f47; --warn: #f0b35a;
+      --btn: #2c3138; --btn-hover: #363c45; --border: #3a3f47; --warn: #f0b35a; --code: #2c3138;
     }
     * { box-sizing: border-box; }
     .box {
@@ -72,12 +72,22 @@
     .voice-menu[hidden] { display: none; }
     .voice-menu button { min-width: 30px; }
     .voice-menu button.current { border-color: var(--accent); color: var(--accent); }
-    .status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted); }
+    /* Status: an optional heading, the message, numbered steps, smaller notes, then the buttons. A one-line
+       note without a heading stays quiet (muted, or orange for a problem). */
+    .status { display: flex; flex-direction: column; gap: 3px; max-width: 680px; color: var(--muted); overflow-wrap: anywhere; }
     .status.warn { color: var(--warn); }
     .status[hidden] { display: none; }
+    .status .title { font-weight: 600; color: var(--text); }
+    .status.warn .title { color: var(--warn); }
+    .status.rich .msg, .status .steps { color: var(--text); }
+    .status ol, .status ul { margin: 0; padding-left: 18px; }
+    .status li + li { margin-top: 2px; }
+    .status .notes { font-size: 11px; }
+    .status b { font-weight: 600; }
+    .status code { font: 11px/1.3 Consolas, "Cascadia Mono", Menlo, monospace; background: var(--code); padding: 0 3px; border-radius: 3px; }
+    .status .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+    .status .title + .actions, .status .msg + .actions, .status ol + .actions, .status ul + .actions { margin-top: 3px; }
     .status a { color: var(--accent); }
-    .status .msg { overflow-wrap: anywhere; }
-    .status .msg:empty { display: none; }
     .status button.link { border: 0; background: none; padding: 0; height: auto; color: var(--accent); text-decoration: underline; }
   `;
 
@@ -252,6 +262,21 @@
         .map(s => (s.term ? termCopy(s) : doc.createTextNode(s.text))));
     }
 
+    /** Status text with its **bold** and `code` marks. */
+    function rich(tag, cls, text) {
+      const node = el(doc, tag, cls);
+      for (const piece of util.markup(text)) {
+        node.append(piece.bold || piece.code ? el(doc, piece.bold ? 'b' : 'code', null, piece.text) : doc.createTextNode(piece.text));
+      }
+      return node;
+    }
+
+    function list(tag, cls, items) {
+      const node = el(doc, tag, cls);
+      for (const item of items) node.append(rich('li', null, item));
+      return node;
+    }
+
     /** The speaker if known, else the file name; the file name is always in the tooltip. */
     function renderWho() {
       const fileName = line ? line.fileName : '';
@@ -340,21 +365,28 @@
         statusLine.hidden = !status;
         if (!status) return;
         statusLine.classList.toggle('warn', status.tone === 'warn');
-        statusLine.append(el(doc, 'span', 'msg', status.message || ''));
+        const steps = status.steps || [], notes = status.notes || [];
+        statusLine.classList.toggle('rich', !!status.title || steps.length > 0);
+        if (status.title) statusLine.append(rich('div', 'title', status.title));
+        if (status.message) statusLine.append(rich('div', 'msg', status.message));
+        if (steps.length) statusLine.append(list('ol', 'steps', steps));
+        if (notes.length) statusLine.append(list('ul', 'notes', notes));
+        const row = el(doc, 'div', 'actions');
+        for (const action of status.actions || []) {
+          const b = button(doc, action.kind === 'link' ? 'action link' : 'action', action.label);
+          if (action.title) b.title = action.title;
+          b.addEventListener('click', () => handlers.onAction(action.id));
+          row.append(b);
+        }
         if (status.link) {
           const a = el(doc, 'a', null, status.link.label);
           a.href = status.link.href;
           a.target = '_blank';
           a.rel = 'noopener noreferrer';
           a.tabIndex = -1;
-          statusLine.append(a);
+          row.append(a);
         }
-        for (const action of status.actions || []) {
-          const b = button(doc, action.kind === 'link' ? 'action link' : 'action', action.label);
-          if (action.title) b.title = action.title;
-          b.addEventListener('click', () => handlers.onAction(action.id));
-          statusLine.append(b);
-        }
+        if (row.childNodes.length) statusLine.append(row);
       },
 
       setTheme(theme) {

@@ -49,7 +49,22 @@
     return out;
   }
 
-  const api = { createLatestGuard, debounce, formatTime, isDarkColor, textStyle };
+  /** Splits status text into plain, **bold** and `code` pieces: [{text, bold?, code?}]. Unpaired marks stay text. */
+  function markup(text) {
+    const s = String(text || '');
+    const out = [];
+    const re = /\*\*([^*]+)\*\*|`([^`]+)`/g;
+    let last = 0;
+    for (let m = re.exec(s); m; m = re.exec(s)) {
+      if (m.index > last) out.push({ text: s.slice(last, m.index) });
+      out.push(m[1] != null ? { text: m[1], bold: true } : { text: m[2], code: true });
+      last = re.lastIndex;
+    }
+    if (last < s.length) out.push({ text: s.slice(last) });
+    return out;
+  }
+
+  const api = { createLatestGuard, debounce, formatTime, isDarkColor, textStyle, markup };
   NS.util = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);
