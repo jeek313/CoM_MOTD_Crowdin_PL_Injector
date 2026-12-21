@@ -1,0 +1,116 @@
+// Reads the Crowdin editor: which view is open, which string is selected, and where to put the player.
+(function (root) {
+  'use strict';
+  const NS = (root.CoMPL = root.CoMPL || {});
+  const util = NS.util || require('./util.js');
+
+  // Every Crowdin selector the extension depends on. If Crowdin changes its markup, fix it here.
+  const SELECTORS = {
+    comfortable: {
+      marker: '#translation_container',
+      key: '#source_context_container .string-key-container--text',
+      stringId: '#source_phrase_container[data-translation-id]',
+      anchor: '#translation_container',
+    },
+    sideBySide: {
+      marker: '#texts_list .proofread-string-wrapper',
+      selectedCell: '#texts_list .proofread-string-translation.selected',
+      row: '.proofread-string-wrapper',
+      key: '.source-string-key',
+      phrase: '[id^="phrase_"]',
+    },
+    otherLanguages: {
+      toggler: '#all-languages-toggler',
+    },
+  };
+
+  const POLISH = 'Polish';
+
+  function detectView(doc) {
+    if (doc.querySelector(SELECTORS.comfortable.marker)) return 'comfortable';
+    if (doc.querySelector(SELECTORS.sideBySide.marker)) return 'side-by-side';
+    return null;
+  }
+
+  const text = el => (el && el.textContent ? el.textContent.trim() : '') || null;
+
+  function readCurrentString(doc) {
+    const view = detectView(doc);
+    if (view === 'comfortable') {
+      const sel = SELECTORS.comfortable;
+      const idEl = doc.querySelector(sel.stringId);
+      return {
+        view,
+        key: text(doc.querySelector(sel.key)),
+        stringId: idEl ? idEl.getAttribute('data-translation-id') || null : null,
+      };
+    }
+    if (view === 'side-by-side') {
+      const sel = SELECTORS.sideBySide;
+      const cell = doc.querySelector(sel.selectedCell);
+      const row = cell && cell.closest(sel.row);
+      if (!row) return { view, key: null, stringId: null };
+      const phrase = row.querySelector(sel.phrase);
+      return {
+        view,
+        key: text(row.querySelector(sel.key)),
+        stringId: phrase ? phrase.id.replace(/^phrase_/, '') || null : null,
+      };
+    }
+    return null;
+  }
+
+  function findAnchor(doc, view) {
+    const el = view === 'comfortable'
+      ? doc.querySelector(SELECTORS.comfortable.anchor)
+      : view === 'side-by-side'
+        ? doc.querySelector(SELECTORS.sideBySide.selectedCell)
+        : null;
+    if (!el || !el.parentElement) return null;
+    return { parent: el.parentElement, before: el.nextElementSibling };
+  }
+
+  /** "text…\nLanguage" (the innerText of one "Other languages" item) -> {text, language} */
+  function parseLanguageItem(itemText) {
+    const lines = String(itemText || '').split('\n').map(l => l.trimEnd());
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    if (lines.length < 2) return null;
+    const language = lines.pop().trim();
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    const body = lines.join('\n').trim();
+    return body && language ? { text: body, language } : null;
+  }
+
+  function pickPolish(itemTexts) {
+    for (const t of itemTexts) {
+      const item = parseLanguageItem(t);
+      if (item && item.language === POLISH) return item.text;
+    }
+    return null;
+  }
+
+  /** Polish text from the expanded "Other languages" panel, if the user has it open. */
+  function readPolishFromDom(doc) {
+    const toggler = doc.querySelector(SELECTORS.otherLanguages.toggler);
+    const panel = toggler && toggler.parentElement && toggler.parentElement.nextElementSibling;
+    if (!panel) return null;
+    return pickPolish(Array.from(panel.children, c => c.innerText || ''));
+  }
+
+  function observeEditor(doc, onChange) {
+    const debounced = util.debounce(onChange, 100);
+    const observer = new MutationObserver(debounced);
+    observer.observe(doc.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['class', 'data-translation-id'],
+    });
+    return () => observer.disconnect();
+  }
+
+  const api = { SELECTORS, detectView, readCurrentString, findAnchor, parseLanguageItem, pickPolish, readPolishFromDom, observeEditor };
+  NS.crowdinPage = api;
+  if (typeof module === 'object' && module.exports) module.exports = api;
+})(globalThis);
