@@ -1,0 +1,8 @@
+{
+  "name": "com-motd-crowdin-pl-injector",
+  "private": true,
+  "description": "Dev tooling for the CoM_MOTD_Crowdin_PL_Injector browser extension (tests only, no dependencies).",
+  "scripts": {
+    "test": "node --test tests/"
+  }
+}
