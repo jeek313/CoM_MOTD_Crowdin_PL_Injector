@@ -72,8 +72,8 @@
     .voice-menu[hidden] { display: none; }
     .voice-menu button { min-width: 30px; }
     .voice-menu button.current { border-color: var(--accent); color: var(--accent); }
-    /* Status: an optional heading, the message, numbered steps, smaller notes, then the buttons. A one-line
-       note without a heading stays quiet (muted, or orange for a problem). */
+    /* Status: an optional heading, the message, numbered steps, the buttons right under them (so an answer sits
+       by its question), then smaller notes. A one-line note without a heading stays quiet (muted, or orange). */
     .status { display: flex; flex-direction: column; gap: 3px; max-width: 680px; color: var(--muted); overflow-wrap: anywhere; }
     .status.warn { color: var(--warn); }
     .status[hidden] { display: none; }
@@ -86,7 +86,8 @@
     .status b { font-weight: 600; }
     .status code { font: 11px/1.3 Consolas, "Cascadia Mono", Menlo, monospace; background: var(--code); padding: 0 3px; border-radius: 3px; }
     .status .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-    .status .title + .actions, .status .msg + .actions, .status ol + .actions, .status ul + .actions { margin-top: 3px; }
+    .status .title + .actions, .status .msg + .actions, .status ol + .actions { margin-top: 3px; }
+    .status .actions + .notes { margin-top: 3px; }
     .status a { color: var(--accent); }
     .status button.link { border: 0; background: none; padding: 0; height: auto; color: var(--accent); text-decoration: underline; }
   `;
@@ -370,7 +371,6 @@
         if (status.title) statusLine.append(rich('div', 'title', status.title));
         if (status.message) statusLine.append(rich('div', 'msg', status.message));
         if (steps.length) statusLine.append(list('ol', 'steps', steps));
-        if (notes.length) statusLine.append(list('ul', 'notes', notes));
         const row = el(doc, 'div', 'actions');
         for (const action of status.actions || []) {
           const b = button(doc, action.kind === 'link' ? 'action link' : 'action', action.label);
@@ -387,6 +387,9 @@
           row.append(a);
         }
         if (row.childNodes.length) statusLine.append(row);
+        // Fine print under the buttons: one note is a plain line, several are bullets.
+        if (notes.length === 1) statusLine.append(rich('div', 'notes', notes[0]));
+        else if (notes.length) statusLine.append(list('ul', 'notes', notes));
       },
 
       setTheme(theme) {

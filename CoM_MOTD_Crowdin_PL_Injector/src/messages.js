@@ -23,7 +23,7 @@
     setup: { id: 'setup', label: 'Set up voice lines', kind: 'link' },
   };
 
-  // A status: {title?, message, steps? (numbered), notes? (smaller), tone, link?, actions?}. Text may mark
+  // A status: {title?, message, steps? (numbered), actions?, link?, notes? (smaller, shown under the buttons), tone}. Text may mark
   // button names **bold** and paths `code` (see util.markup); action titles are plain tooltips.
   const status = {
     /**
