@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "CoM_MOTD_Crowdin_PL_Injector",
+  "version": "1.0.0",
+  "description": "Shows the Polish text and plays the Polish voice line (from your local Archolos install) under the translation box in Crowdin.",
+  "content_scripts": [
+    {
+      "matches": ["https://crowdin.com/editor/the-chronicles-of-myrtana/*"],
+      "js": [
+        "src/util.js",
+        "src/messages.js",
+        "src/vdf.js",
+        "src/wav.js",
+        "src/voiceIndex.js",
+        "src/gameFolder.js",
+        "src/polishText.js",
+        "src/playback.js",
+        "src/crowdinPage.js",
+        "src/playerUi.js",
+        "src/main.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "com-motd-crowdin-pl-injector@jeek313",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  }
+}
