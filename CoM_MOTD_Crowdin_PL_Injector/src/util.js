@@ -64,7 +64,13 @@
     return out;
   }
 
-  const api = { createLatestGuard, debounce, formatTime, isDarkColor, textStyle, markup };
+  /** A disk size the way Windows shows it (1024-based): "2.5 GB", "46 MB". */
+  function formatSize(bytes) {
+    const gb = bytes / 1024 ** 3;
+    return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
+  }
+
+  const api = { createLatestGuard, debounce, formatTime, formatSize, isDarkColor, textStyle, markup };
   NS.util = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);

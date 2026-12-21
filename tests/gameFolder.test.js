@@ -93,3 +93,87 @@ test('pickGameFolder returns null when the user cancels', async () => {
   assert.equal(gf.supportsFolderPicker(win), true);
   assert.equal(gf.supportsFolderPicker({}), false);
 });
+
+// ---------- a copy of the game files in the browser's storage (no folder access: Firefox, or Program Files) ----------
+
+const { createFakeIdb } = require('./helpers/fakeIdb.js');
+const DB = 'CoM_MOTD_Crowdin_PL_Injector';
+const roomy = { estimate: async () => ({ quota: 1e12, usage: 0 }) };
+const file = (name, text) => ({ name, blob: new Blob([text]) });
+
+test('filesToKeep keeps the speech, sound and script archives, nothing else', () => {
+  const kept = gf.filesToKeep(cands({ speech: [1, 2, 3, 4, 5, 6], sound: true, extra: ['KM_Scripts.mod', 'KM_ScriptsCS.mod', 'KM_Textures.mod', 'KM_Music.mod'] }));
+  assert.deepEqual(kept.map(f => f.name).sort(), [
+    'km_scripts.mod', 'km_scriptscs.mod', 'km_sound.mod',
+    'km_speech1pl.mod', 'km_speech2pl.mod', 'km_speech3pl.mod', 'km_speech4pl.mod', 'km_speech5pl.mod', 'km_speech6pl.mod',
+  ]);
+  assert.ok(kept.every(f => f.blob instanceof Blob));
+});
+
+test('copy store: save, then load gives the same files back; progress after each file', async () => {
+  const store = gf.createCopyStore(createFakeIdb(), { storage: roomy });
+  assert.equal(await store.load(), null);
+  const progress = [];
+  await store.save([file('km_speech1pl.mod', 'abc'), file('km_sound.mod', 'de')], { onProgress: p => progress.push(p) });
+  assert.deepEqual(progress, [{ done: 1, total: 2 }, { done: 2, total: 2 }]);
+  const loaded = await store.load();
+  assert.deepEqual([...loaded.keys()].sort(), ['km_sound.mod', 'km_speech1pl.mod']);
+  assert.equal(await loaded.get('km_speech1pl.mod').text(), 'abc');
+});
+
+test('copy store: a copy that fails half-way is not used, and its pieces are removed', async () => {
+  const idb = createFakeIdb({ failPut: key => key.endsWith('km_sound.mod') });
+  const store = gf.createCopyStore(idb, { storage: roomy });
+  await assert.rejects(store.save([file('km_speech1pl.mod', 'abc'), file('km_sound.mod', 'de')]), { name: 'QuotaExceededError' });
+  assert.equal(await store.load(), null);
+  assert.deepEqual(idb.keys(DB, 'kv'), []);
+});
+
+test('copy store: refuses up front when there is too little space, counting the old copy as free', async () => {
+  const space = { quota: 1e12, usage: 0 };
+  const store = gf.createCopyStore(createFakeIdb(), { storage: { estimate: async () => space } });
+  await store.save([file('km_speech1pl.mod', '0123456789')]);       // an old copy of 10 bytes
+  space.quota = 100; space.usage = 95;                              // 5 bytes free, plus the old copy's 10
+  await assert.rejects(store.save([file('km_speech1pl.mod', 'x'.repeat(20))]), err => err.name === 'QuotaExceededError' && err.needed === 20);
+  assert.ok(await store.load(), 'the old copy stays when the new one is refused');
+  await store.save([file('km_speech1pl.mod', 'x'.repeat(15))]);    // 15 <= 5 + 10
+  assert.equal(await (await store.load()).get('km_speech1pl.mod').text(), 'x'.repeat(15));
+});
+
+test('copy store: a new copy replaces the old one; clear removes it', async () => {
+  const idb = createFakeIdb();
+  const store = gf.createCopyStore(idb, { storage: roomy });
+  await store.save([file('km_speech1pl.mod', 'a'), file('km_speech2pl.mod', 'b')]);
+  await store.save([file('km_speech1pl.mod', 'c')]);
+  const loaded = await store.load();
+  assert.deepEqual([...loaded.keys()], ['km_speech1pl.mod']);
+  assert.ok(!idb.keys(DB, 'kv').some(k => k.endsWith('km_speech2pl.mod')), 'the dropped file is deleted');
+  await store.clear();
+  assert.equal(await store.load(), null);
+  assert.deepEqual(idb.keys(DB, 'kv'), []);
+});
+
+test('the folder handle and the copy share the database without touching each other', async () => {
+  const idb = createFakeIdb();
+  const handles = gf.createHandleStore(idb);
+  const copies = gf.createCopyStore(idb, { storage: roomy });
+  await handles.save({ kind: 'directory', name: 'TheChroniclesOfMyrtana' });
+  await copies.save([file('km_speech1pl.mod', 'a')]);
+  await copies.clear();
+  assert.deepEqual(await handles.load(), { kind: 'directory', name: 'TheChroniclesOfMyrtana' });
+  await handles.clear();
+  assert.equal(await handles.load(), null);
+});
+
+test('copy store: a copy that is superseded stops before its next file, is not used, and keeps its pieces for the next save', async () => {
+  const idb = createFakeIdb();
+  const store = gf.createCopyStore(idb, { storage: roomy });
+  let stop = false;
+  const saving = store.save([file('km_speech1pl.mod', 'a'), file('km_speech2pl.mod', 'b')], {
+    shouldStop: () => stop,
+    onProgress: () => { stop = true; },
+  });
+  await assert.rejects(saving, { name: 'AbortError' });
+  assert.equal(await store.load(), null);
+  assert.ok(!idb.keys(DB, 'kv').some(k => k.endsWith('km_speech2pl.mod')), 'the second file was never written');
+});

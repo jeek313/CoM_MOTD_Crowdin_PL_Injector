@@ -33,12 +33,13 @@ addons.mozilla.org (as an unlisted add-on).
    stops asking.
 
 **Game in `C:\Program Files`?** That's Steam's default library, and browsers refuse folders there ("contains system
-files"). Move the game once: in Steam, right-click it → Properties → Installed Files → Move install folder, and pick a
-library outside Program Files (no other library? Settings → Storage → Add Drive). The player shows these steps when the
-folder pick comes back empty.
+files"). When the folder pick comes back empty, the player offers **Select files**: open the game's `Data` folder, press
+Ctrl+A, then Open. The browser then keeps a copy of the voice lines (about 2.5 GB, in its storage for crowdin.com), so
+you do this once, and again after a game update: a line with no recording offers *Game updated? Select the files
+again*. Or move the game out of Program Files (Steam: right-click it → Properties → Installed Files → Move install
+folder) and choose its folder: no copy, and game updates need nothing from you.
 
-**Firefox** can't open folders, so it uses **Select files** (open the game's `Data` folder, Ctrl+A, Open) and forgets
-the files on every page reload. Chrome, Edge and Brave remember the folder.
+**Firefox** can't open folders, so it always uses **Select files** and keeps a copy the same way.
 
 Don't need the voice? Click **Not now**; a small "Set up voice lines" link stays for later.
 
@@ -57,7 +58,7 @@ Don't need the voice? Click **Not now**; a small "Set up voice lines" link stays
 **Start the setup over:** in a Crowdin tab, open DevTools (F12) → Console, run this, then reload the page:
 
 ```js
-const r = indexedDB.open('CoM_MOTD_Crowdin_PL_Injector'); r.onsuccess = () => r.result.transaction('kv', 'readwrite').objectStore('kv').delete('gameFolder'); ['CoM_MOTD_PL.lastVoice', 'CoM_MOTD_PL.setupLater'].forEach(k => localStorage.removeItem(k));
+const r = indexedDB.open('CoM_MOTD_Crowdin_PL_Injector'); r.onsuccess = () => r.result.transaction('kv', 'readwrite').objectStore('kv').clear(); ['CoM_MOTD_PL.lastVoice', 'CoM_MOTD_PL.setupLater'].forEach(k => localStorage.removeItem(k));
 ```
 
 ## Development

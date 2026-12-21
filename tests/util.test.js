@@ -62,3 +62,11 @@ test('markup splits text into plain, bold and code pieces', () => {
   assert.deepEqual(util.markup(''), []);
   assert.deepEqual(util.markup('a * b ** c ` d'), [{ text: 'a * b ** c ` d' }]); // unpaired marks stay text
 });
+
+// Disk sizes the way Windows shows them (1024-based, labelled GB/MB).
+test('formatSize: GB with one decimal, MB whole', () => {
+  assert.equal(util.formatSize(2_690_000_000), '2.5 GB');
+  assert.equal(util.formatSize(48_366_405), '46 MB');
+  assert.equal(util.formatSize(1_073_741_824), '1.0 GB');
+  assert.equal(util.formatSize(10), '1 MB');
+});

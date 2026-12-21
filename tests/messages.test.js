@@ -26,7 +26,7 @@ test('no folder picker (Firefox): straight to the file steps', () => {
     "Open the game's `Data` folder (in Steam: right-click the game → **Manage** → **Browse local files**).",
     'Press **Ctrl+A** to select all the `.mod` files shown, then **Open**.',
   ]);
-  assert.deepEqual(s.notes, ["This browser can't keep the files: you'll select them again after every page reload. Chrome, Edge and Brave remember the game folder instead."]);
+  assert.deepEqual(s.notes, ["Your browser then keeps a copy of the voice lines (about 2.5 GB), so you do this only once, and again after a game update."]);
   assert.deepEqual(s.actions.map(a => a.id), ['select-files', 'not-now']);
   assert.equal(s.actions[0].title, SELECT_HINT);
 });
@@ -45,18 +45,39 @@ test('renew access suggests "Allow on every visit" and offers another folder', (
   assert.equal(s.tone, 'info');
 });
 
-test('picker came back empty: the browser refuses Program Files, so walk them through moving the game', () => {
+test('picker came back empty: Program Files, so select the files (kept as a copy) or move the game', () => {
   const c = m.status.pickerCancelled();
   assert.equal(c.title, 'No folder chosen');
-  assert.equal(c.message, 'Did the browser say the folder "contains system files"? Then the game is in Program Files, which browsers can\'t open. Move it out first:');
+  assert.equal(c.message, 'Did the browser say the folder "contains system files"? Then the game is in Program Files, which browsers can\'t open. Select its files instead:');
   assert.deepEqual(c.steps, [
-    'In Steam, right-click the game → **Properties** → **Installed Files** → **Move install folder**.',
-    'Pick a library outside Program Files and wait for Steam to finish moving the game.',
-    'Click **Choose game folder** and pick the moved `TheChroniclesOfMyrtana` folder.',
+    'Click **Select files**.',
+    "Open the game's `Data` folder: `C:\\Program Files (x86)\\Steam\\steamapps\\common\\TheChroniclesOfMyrtana\\Data` in a default Steam install.",
+    'Press **Ctrl+A** to select all the `.mod` files shown, then **Open**.',
   ]);
-  assert.deepEqual(c.notes, ['No other library? Add one first: in Steam, **Settings** → **Storage** → **Add Drive**, with a folder such as `C:\\SteamLibrary`.']);
-  assert.deepEqual(c.actions.map(a => [a.id, a.label, a.kind]), [['choose-folder', 'Choose game folder', undefined], ['not-now', 'Not now', 'link']]);
+  assert.deepEqual(c.notes, [
+    "Your browser then keeps a copy of the voice lines (about 2.5 GB), so you do this only once, and again after a game update.",
+    'Or move the game out of Program Files (in Steam: right-click it → **Properties** → **Installed Files** → **Move install folder**) and choose its folder: no copy, and game updates need nothing from you.',
+  ]);
+  assert.deepEqual(c.actions.map(a => [a.id, a.label, a.kind]), [
+    ['select-files', 'Select files', undefined], ['choose-folder', 'Choose game folder', undefined], ['not-now', 'Not now', 'link'],
+  ]);
   assert.equal(c.tone, 'warn');
+});
+
+test('copy: progress while the browser saves the voice lines', () => {
+  assert.deepEqual(m.status.copying({ done: 2, total: 9 }), {
+    message: 'Saving a copy of the voice lines in your browser: 2 of 9 files… They already play.', tone: 'info',
+  });
+});
+
+test('copy failed: no room, or another error; the lines play until the page reloads', () => {
+  const room = m.status.copyFailed({ size: '2.5 GB' });
+  assert.equal(room.message, "There's no room for a copy of the voice lines (2.5 GB), so they play only until the page reloads. Free some disk space, then select the files again.");
+  assert.deepEqual(ids(room), ['select-files']);
+  assert.equal(room.tone, 'warn');
+  const other = m.status.copyFailed({ error: 'boom' });
+  assert.equal(other.message, "Couldn't save a copy of the voice lines (boom), so they play only until the page reloads.");
+  assert.deepEqual(ids(other), ['select-files']);
 });
 
 test('evaluation states map to the exact copy (folder)', () => {
@@ -117,6 +138,12 @@ test('per-line messages: quiet when nothing is wrong', () => {
   assert.deepEqual(m.status.noLine('Dia_Fredrik_AfterBastian_Description'), { message: 'Dialogue choice, not voiced.', tone: 'info' });
   assert.deepEqual(m.status.noLine('RecipeName_PickledBeet'), { message: 'No recording for this line.', tone: 'info' });
   assert.deepEqual(m.status.noLine('DIA_X_03_01', { partial: true }), { message: 'No recording found: some voice archives are missing.', tone: 'warn' });
+  // From a copy, a missing recording may be a new line from a game update: offer to refresh the copy.
+  assert.deepEqual(m.status.noLine('DIA_X_03_01', { copy: true }), {
+    message: 'No recording for this line.', tone: 'info',
+    actions: [{ id: 'select-files', label: 'Game updated? Select the files again', kind: 'link' }],
+  });
+  assert.deepEqual(m.status.noLine('Dia_X_Description', { copy: true }), { message: 'Dialogue choice, not voiced.', tone: 'info' });
   assert.deepEqual(m.status.playError('DIA_X_03_01', new Error('Unsupported WAV format 0x55')),
     { message: "Couldn't play DIA_X_03_01: Unsupported WAV format 0x55", tone: 'warn' });
   assert.equal(m.POLISH_UNAVAILABLE, 'Polish text unavailable');

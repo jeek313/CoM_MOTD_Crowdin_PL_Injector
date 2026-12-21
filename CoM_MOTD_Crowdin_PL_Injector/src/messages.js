@@ -8,6 +8,14 @@
 
   // Every status has a tone: 'info' (muted: nothing is wrong) or 'warn' (something needs fixing).
   const SELECT_HINT = "Open the game's Data folder, press Ctrl+A, then Open.";
+  // Without folder access (Firefox, or a game under Program Files) the player keeps a copy of the archives it needs.
+  const KEEPS_COPY = 'Your browser then keeps a copy of the voice lines (about 2.5 GB), so you do this only once, and again after a game update.';
+  const selectSteps = dataStep => [
+    'Click **Select files**.',
+    dataStep,
+    'Press **Ctrl+A** to select all the `.mod` files shown, then **Open**.',
+  ];
+
   const ACTION = {
     chooseFolder: { id: 'choose-folder', label: 'Choose game folder' },
     selectFiles: { id: 'select-files', label: 'Select files', title: SELECT_HINT },
@@ -15,6 +23,7 @@
     checkAgain: { id: 'check-again', label: 'Check again' },
     retry: { id: 'retry', label: 'Retry' },
     notNow: { id: 'not-now', label: 'Not now', kind: 'link' },
+    refreshCopy: { id: 'select-files', label: 'Game updated? Select the files again', kind: 'link' },
     setup: { id: 'setup', label: 'Set up voice lines', kind: 'link' },
   };
 
@@ -28,12 +37,8 @@
         return {
           title,
           message: '',
-          steps: [
-            'Click **Select files**.',
-            "Open the game's `Data` folder (in Steam: right-click the game → **Manage** → **Browse local files**).",
-            'Press **Ctrl+A** to select all the `.mod` files shown, then **Open**.',
-          ],
-          notes: ["This browser can't keep the files: you'll select them again after every page reload. Chrome, Edge and Brave remember the game folder instead."],
+          steps: selectSteps("Open the game's `Data` folder (in Steam: right-click the game → **Manage** → **Browse local files**)."),
+          notes: [KEEPS_COPY],
           actions: [ACTION.selectFiles, ACTION.notNow],
           tone: 'info',
         };
@@ -60,22 +65,31 @@
     },
     /**
      * The folder picker came back empty. Browsers refuse folders in Program Files ("contains system files") and the
-     * page only sees a cancel, so this assumes that's why. Selected files would be forgotten on every reload, so the
-     * way out is moving the game.
+     * page only sees a cancel, so this assumes that's why: select the files (kept as a copy), or move the game.
      */
     pickerCancelled() {
       return {
         title: 'No folder chosen',
-        message: 'Did the browser say the folder "contains system files"? Then the game is in Program Files, which browsers can\'t open. Move it out first:',
-        steps: [
-          'In Steam, right-click the game → **Properties** → **Installed Files** → **Move install folder**.',
-          'Pick a library outside Program Files and wait for Steam to finish moving the game.',
-          'Click **Choose game folder** and pick the moved `TheChroniclesOfMyrtana` folder.',
+        message: 'Did the browser say the folder "contains system files"? Then the game is in Program Files, which browsers can\'t open. Select its files instead:',
+        steps: selectSteps("Open the game's `Data` folder: `C:\\Program Files (x86)\\Steam\\steamapps\\common\\TheChroniclesOfMyrtana\\Data` in a default Steam install."),
+        notes: [
+          KEEPS_COPY,
+          'Or move the game out of Program Files (in Steam: right-click it → **Properties** → **Installed Files** → **Move install folder**) and choose its folder: no copy, and game updates need nothing from you.',
         ],
-        notes: ['No other library? Add one first: in Steam, **Settings** → **Storage** → **Add Drive**, with a folder such as `C:\\SteamLibrary`.'],
-        actions: [ACTION.chooseFolder, ACTION.notNow],
+        actions: [ACTION.selectFiles, ACTION.chooseFolder, ACTION.notNow],
         tone: 'warn',
       };
+    },
+    /** While the selected archives are copied into the browser's storage (they play meanwhile). */
+    copying({ done, total }) {
+      return { message: `Saving a copy of the voice lines in your browser: ${done} of ${total} files… They already play.`, tone: 'info' };
+    },
+    /** @param {{size?: string, error?: string}} why  size: there was no room for that much; error: anything else */
+    copyFailed({ size, error }) {
+      const message = size
+        ? `There's no room for a copy of the voice lines (${size}), so they play only until the page reloads. Free some disk space, then select the files again.`
+        : `Couldn't save a copy of the voice lines (${error}), so they play only until the page reloads.`;
+      return { message, actions: [ACTION.selectFiles], tone: 'warn' };
     },
     /** @param {{canPick: boolean, source?: 'folder'|'files'}} how  where the archives came from */
     forEvaluation({ state, foundSpeech }, { canPick, source = canPick ? 'folder' : 'files' }) {
@@ -113,10 +127,13 @@
       return { message: 'Loading voice lines…', tone: 'info' };
     },
     /** No recording for the string: quiet, unless voice archives are missing (then it may be one of theirs). */
-    noLine(key, { partial = false } = {}) {
+    /** @param {{partial?: boolean, copy?: boolean}} opts  copy: the archives are a copy, which a game update leaves behind */
+    noLine(key, { partial = false, copy = false } = {}) {
       if (partial) return { message: 'No recording found: some voice archives are missing.', tone: 'warn' };
-      const choice = /^dia_.*_description$/i.test(String(key || ''));
-      return { message: choice ? 'Dialogue choice, not voiced.' : 'No recording for this line.', tone: 'info' };
+      if (/^dia_.*_description$/i.test(String(key || ''))) return { message: 'Dialogue choice, not voiced.', tone: 'info' };
+      const status = { message: 'No recording for this line.', tone: 'info' };
+      if (copy) status.actions = [ACTION.refreshCopy];
+      return status;
     },
     playError(fileName, err) {
       return { message: `Couldn't play ${fileName}: ${(err && err.message) || err}`, tone: 'warn' };
