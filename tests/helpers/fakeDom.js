@@ -4,7 +4,7 @@
 
 class Element {
   constructor(doc, tag) {
-    Object.assign(this, { ownerDocument: doc, tagName: tag.toUpperCase(), parentNode: null, childNodes: [], attributes: {}, listeners: [], style: {}, scrollTop: 0, height: null, width: null, shadowRoot: null, hidden: false });
+    Object.assign(this, { ownerDocument: doc, tagName: tag.toUpperCase(), parentNode: null, childNodes: [], attributes: {}, listeners: [], style: {}, scrollTop: 0, height: null, width: null, rect: null, shadowRoot: null, hidden: false });
     this.style.setProperty = (name, value) => { this.style[name] = value; };
     this.dataset = new Proxy({}, {
       get: (_, k) => this.getAttribute(`data-${String(k).replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}`) ?? undefined,
@@ -85,6 +85,7 @@ class Element {
   get offsetHeight() { return !this.isShown ? 0 : this.height ?? this.ownerDocument.heightOf(this) ?? (this.children.length ? this.children.reduce((sum, c) => sum + c.offsetHeight, 0) : 20); }
   get offsetWidth() { if (!this.isShown) return 0; for (let n = this; n; n = n.parentNode || n.host) if (n.width !== null) return n.width; return 500; }
   get clientHeight() { return this.offsetHeight; }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0, ...this.rect }; }
   get offsetTop() {
     let top = 0;
     for (const c of this.parentNode.children) { if (c === this) break; top += c.offsetHeight; }
@@ -111,6 +112,7 @@ function fakeDom() {
     querySelectorAll: s => doc.documentElement.querySelectorAll(s),
     getElementById: id => doc.documentElement.querySelector(`#${id}`),
     addEventListener: (...args) => doc.documentElement.addEventListener(...args),
+    removeEventListener: (...args) => doc.documentElement.removeEventListener(...args),
     defaultView: {
       ResizeObserver, IntersectionObserver, setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
       localStorage: { getItem: k => (stored.has(k) ? stored.get(k) : null), setItem: (k, v) => stored.set(k, String(v)), removeItem: k => stored.delete(k) },

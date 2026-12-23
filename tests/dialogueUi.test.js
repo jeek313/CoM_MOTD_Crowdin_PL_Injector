@@ -270,6 +270,62 @@ test('previous and next dialogue below the conversation: percentages and opening
   }
 });
 
+/** Drags a heading or button by its middle to a place, given in items of 100 px. */
+function dragTo(doc, nodes, from, x) {
+  nodes.forEach((n, i) => { n.rect = { left: i * 100, width: 100 }; });
+  nodes[from].dispatch('pointerdown', { clientX: from * 100 + 50, button: 0, buttons: 1 });
+  doc.body.dispatch('pointermove', { clientX: x, buttons: 1 });
+  doc.body.dispatch('pointerup', { clientX: x, buttons: 0 });
+  nodes[from].click();
+  doc.runTimers();
+}
+const isLanguage = b => ['EN', 'CS', 'PL'].includes(b.textContent);
+
+test('dropping a heading reorders columns, stacked texts and buttons, and is remembered', () => {
+  const { doc, ui, all, rowOf, calls } = setup();
+  ui.render(viewOf([line(1)]), {});
+  const seen = () => [all('.hdr span').map(s => s.textContent), all('.sw button').filter(isLanguage).map(b => b.textContent), rowOf('main/1').querySelectorAll('[lang]').map(s => s.getAttribute('lang'))];
+  assert.deepEqual(seen(), [['EN', 'CS', 'PL'], ['EN', 'CS', 'PL'], ['en', 'cs', 'pl']]);
+  dragTo(doc, all('.hdr span'), 2, 120);
+  assert.deepEqual(seen(), [['EN', 'PL', 'CS'], ['EN', 'PL', 'CS'], ['en', 'pl', 'cs']]);
+  assert.match(rowOf('main/1').querySelector('.cell').textContent, /en 1/);
+  dragTo(doc, all('.sw button').filter(isLanguage), 0, 290);
+  assert.deepEqual(seen(), [['PL', 'CS', 'EN'], ['PL', 'CS', 'EN'], ['pl', 'cs', 'en']]);
+  assert.deepEqual(calls, []);
+  const again = setup({ doc });
+  again.ui.render(viewOf([line(1)]), {});
+  assert.deepEqual(again.all('.hdr span').map(s => s.textContent), ['PL', 'CS', 'EN']);
+});
+
+test('dragging a language button does not switch the language off; a click still does', () => {
+  const { doc, ui, all, press } = setup();
+  ui.render(viewOf([line(1)]), {});
+  dragTo(doc, all('.sw button').filter(isLanguage), 1, 20);
+  assert.deepEqual(all('.hdr span').map(s => s.textContent), ['CS', 'EN', 'PL']);
+  press('Czech');
+  assert.deepEqual(all('.hdr span').map(s => s.textContent), ['EN', 'PL']);
+});
+
+test('a hidden language keeps its place in the order', () => {
+  const { doc, ui, all, press } = setup();
+  ui.render(viewOf([line(1)]), {});
+  press('Czech'); // the middle one
+  dragTo(doc, all('.hdr span'), 1, 20);
+  press('Czech');
+  assert.deepEqual(all('.hdr span').map(s => s.textContent), ['PL', 'CS', 'EN']);
+});
+
+test('settings saved by the version before keep their languages and layout; a broken order gives the usual one', () => {
+  const doc = fakeDom();
+  for (const order of ['', ',"order":["cs","cs","en"]']) {
+    doc.defaultView.localStorage.setItem(dialogueUi.SETTINGS_KEY, `{"layout":"columns","langs":{"en":false,"cs":true,"pl":true},"open":true${order}}`);
+    const { ui, all, q } = setup({ doc });
+    ui.render(viewOf([line(1)]), {});
+    assert.deepEqual([all('.hdr span').map(s => s.textContent), all('.sw button').filter(isLanguage).map(b => b.textContent)], [['CS', 'PL'], ['EN', 'CS', 'PL']]);
+    assert.equal(q('[aria-label="Columns"]').getAttribute('aria-pressed'), 'true');
+  }
+});
+
 test('a choice: chip, arrow, size, warning', () => {
   const { ui, rowOf, calls } = setup();
   ui.render(viewOf([choice(0, { summary: '+4 lines, 4 not approved', warning: 'Czech wording differs from the spoken line' }), choice(1, { open: null, summary: null })]), {});

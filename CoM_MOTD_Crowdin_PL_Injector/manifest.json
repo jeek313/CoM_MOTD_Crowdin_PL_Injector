@@ -29,6 +29,7 @@
         "src/crowdinStrings.js",
         "src/characterNames.js",
         "src/wordCount.js",
+        "src/columnDrag.js",
         "src/dialogueView.js",
         "src/playback.js",
         "src/crowdinPage.js",

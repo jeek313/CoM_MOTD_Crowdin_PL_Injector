@@ -5,11 +5,12 @@
   'use strict';
   const NS = (root.CoMPL = root.CoMPL || {});
   const util = NS.util || require('./util.js');
+  const columnDrag = NS.columnDrag || require('./columnDrag.js');
 
   const PANE_ID = 'com-motd-pl-dialogue';
   const SETTINGS_KEY = 'CoM_MOTD_PL.dialogue';
   const COLUMNS_FROM = 440; // px: in Auto, each of three languages then gets a readable width
-  const LANGUAGES = [['en', 'EN', 'English'], ['cs', 'CS', 'Czech'], ['pl', 'PL', 'Polish']];
+  const LANGUAGES = [['en', 'EN', 'English'], ['cs', 'CS', 'Czech'], ['pl', 'PL', 'Polish']]; // in the usual order
   const LAYOUTS = [['columns', 'Columns', 'M5 4v16M12 4v16M19 4v16'], ['stacked', 'Stacked', 'M3 6h18M3 12h18M3 18h18'], ['auto', 'Auto', null]];
   const STATUS = { approved: ['', 'Approved'], translated: ['todo', 'Translated, not approved'], untranslated: ['none', 'Not translated'] };
 
@@ -44,6 +45,13 @@
     .sw button:hover { background: var(--hover); }
     .sw button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
     .sw svg { width: 14px; height: 20px; stroke-width: 2.2; }
+    [data-dragged] { opacity: .45; }
+    /* Where a dragged language would land. */
+    .hdr [data-drop] { position: relative; }
+    .hdr [data-drop]::before { content: ""; position: absolute; inset-block: -4px; inset-inline-start: -8px; width: 2px; background: var(--accent); }
+    .hdr [data-drop="after"]::before { inset-inline: auto 0; }
+    .sw [data-drop="before"] { box-shadow: inset 2px 0 var(--ink); }
+    .sw [data-drop="after"] { box-shadow: inset -2px 0 var(--ink); }
     .notice, .about { flex: none; padding: 0 14px 9px; font-size: 13px; overflow-wrap: anywhere; }
     .notice { color: var(--warn); }
     .notice.info { color: var(--muted); }
@@ -113,6 +121,7 @@
     .hdr { display: none; }
     .cols .hdr { display: grid; position: sticky; top: -4px; z-index: 1; margin-top: -4px; padding: 6px 35px 5px calc(47px + var(--d) * 14px);
       background: var(--panel); border-bottom: 1px solid var(--line); font-size: 10px; font-weight: 700; color: var(--muted); }
+    .hdr span { cursor: grab; user-select: none; }
     .cols .hdr, .cols .go { grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0 14px; }
     .cols .go { display: grid; hyphens: auto; }
     .cols .go > .note, .cols .go > .off { grid-column: 1 / -1; }
@@ -166,12 +175,14 @@
 
     // ---- settings ----
 
-    const settings = { layout: 'auto', langs: { en: true, cs: true, pl: true }, open: false };
+    const usualOrder = LANGUAGES.map(([id]) => id);
+    const settings = { layout: 'auto', langs: { en: true, cs: true, pl: true }, order: usualOrder, open: false };
     try {
       const saved = JSON.parse(win.localStorage.getItem(SETTINGS_KEY)) || {};
       if (LAYOUTS.some(([id]) => id === saved.layout)) settings.layout = saved.layout;
       const langs = saved.langs || {};
       if (LANGUAGES.some(([id]) => langs[id] === true)) for (const [id] of LANGUAGES) settings.langs[id] = langs[id] === true;
+      settings.order = columnDrag.validOrder(saved.order, usualOrder);
       settings.open = saved.open === true;
     } catch (_) { /* nothing usable saved */ }
     function save() { try { win.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (_) { /* storage blocked */ } }
@@ -251,15 +262,20 @@
       if (id === 'auto') b.title = 'Auto: columns when they fit';
       return b;
     });
-    const languageButtons = LANGUAGES.map(([id, short, name]) => button('', name, () => {
-      const next = { ...settings.langs, [id]: !settings.langs[id] };
-      if (!Object.values(next).some(Boolean)) return; // at least one stays on
-      settings.langs = next;
-      save();
-      redraw();
-    }, short));
+    const languageButtons = LANGUAGES.map(([id, short, name]) => {
+      const b = button('', name, () => {
+        const next = { ...settings.langs, [id]: !settings.langs[id] };
+        if (!Object.values(next).some(Boolean)) return; // at least one stays on
+        settings.langs = next;
+        save();
+        redraw();
+      }, short);
+      b.title = `${name} (drag to change the order)`;
+      return b;
+    });
     const switchOf = (name, buttons) => { const s = el('div', 'sw', ...buttons); s.setAttribute('role', 'group'); s.setAttribute('aria-label', name); return s; };
-    const bar = el('div', 'bar', el('span', '', 'Dialogue'), switchOf('Layout', layoutButtons), switchOf('Languages shown', languageButtons));
+    const languageSwitch = switchOf('Languages shown', languageButtons);
+    const bar = el('div', 'bar', el('span', '', 'Dialogue'), switchOf('Layout', layoutButtons), languageSwitch);
     const notice = el('div', 'notice'), about = el('div', 'about'), conv = el('div', 'conv'), head = el('div', 'hdr'), rows = el('div', 'rows');
     const toPrevious = button('', '', () => handlers.onNeighbour(-1)), toNext = button('', '', () => handlers.onNeighbour(1));
     const near = el('div', 'near', toPrevious, toNext);
@@ -267,7 +283,28 @@
     section.append(bar, notice, about, conv, near);
     shadow.append(style, section);
 
-    const shownLanguages = () => LANGUAGES.filter(([id]) => settings.langs[id]);
+    // ---- the order of the languages ----
+
+    const headings = LANGUAGES.map(([, short, name]) => { const h = el('span', '', short); h.title = `${name} (drag to change the order)`; return h; });
+    /** In the user's order: the languages, their buttons, or their headings. */
+    const inOrder = list => settings.order.map(id => list[usualOrder.indexOf(id)]);
+    const shownLanguages = () => inOrder(LANGUAGES).filter(([id]) => settings.langs[id]);
+
+    /** Both the headings and the buttons can be dragged. Languages that aren't among the dragged ones keep their places. */
+    function makeDraggable(nodes, ids) {
+      const drag = columnDrag.create(doc, {
+        items: () => ids().map(id => ({ id, node: nodes[usualOrder.indexOf(id)] })),
+        onDrop(id, before) {
+          const among = ids(), next = columnDrag.moved(among, id, before);
+          settings.order = settings.order.map(lang => (among.includes(lang) ? next.shift() : lang));
+          save();
+          redraw();
+        },
+      });
+      nodes.forEach((node, i) => drag.attach(node, usualOrder[i]));
+    }
+    makeDraggable(headings, () => shownLanguages().map(([id]) => id));
+    makeDraggable(languageButtons, () => settings.order);
 
     // ---- rows ----
 
@@ -472,6 +509,8 @@
       section.style.setProperty('--n', String(n));
       LAYOUTS.forEach(([id], i) => layoutButtons[i].setAttribute('aria-pressed', String(settings.layout === id)));
       LANGUAGES.forEach(([id], i) => languageButtons[i].setAttribute('aria-pressed', String(settings.langs[id])));
+      const buttons = inOrder(languageButtons);
+      if (buttons.some((b, i) => b !== languageSwitch.children[i])) languageSwitch.replaceChildren(...buttons);
     }
 
     function redraw() {
@@ -484,7 +523,8 @@
       const isUntouched = !isSame || (shown.isUntouched && !isMoved); // rows still grow while texts arrive: keep the start in view
 
       updateLayout();
-      head.replaceChildren(...shownLanguages().map(([, short]) => el('span', '', short)));
+      const heads = shownLanguages().map(([id]) => headings[usualOrder.indexOf(id)]);
+      if (heads.length !== head.children.length || heads.some((h, i) => h !== head.children[i])) head.replaceChildren(...heads);
       head.hidden = !next.length;
       section.style.setProperty('--d', String(Math.max(0, ...next.map(r => r.indent))));
       drawAbout(view, state.progress);
