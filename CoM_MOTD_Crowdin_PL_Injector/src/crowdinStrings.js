@@ -7,7 +7,7 @@
   const ENDPOINT = '/backend/phrases';
   const PAGE_SIZE = 100;
   const FRESH_MS = 5 * 60 * 1000;
-  const POLISH_AT_ONCE = 4;
+  const AT_ONCE = 4; // requests of one kind
   const CHOICE_KEY = /_(Choice|Description)\s*$/i;
 
   const normalize = key => String(key || '').trim().toUpperCase();
@@ -42,6 +42,22 @@
     return links.sameAsLine ? get(links.sameAsLine) : null;
   }
 
+  /** Runs a few jobs at a time, the others when their turn comes. */
+  function createQueue() {
+    const waiting = [];
+    let running = 0;
+    function next() {
+      while (running < AT_ONCE && waiting.length) {
+        running++;
+        waiting.shift()().finally(() => { running--; next(); });
+      }
+    }
+    return job => new Promise((resolve, reject) => {
+      waiting.push(async () => { try { resolve(await job()); } catch (err) { reject(err); } });
+      next();
+    });
+  }
+
   /**
    * @param {object} deps
    * @param {Function} deps.fetchFn
@@ -55,8 +71,7 @@
     const loading = new Map();   // prefix -> promise
     const czech = new Map();     // Czech text -> promise of the choices that have it
     const polishTexts = new Map(); // string's ID -> promise
-    const waiting = [];          // Polish requests that wait for their turn
-    let running = 0;
+    const searches = createQueue(), polishRequests = createQueue();
 
     function remember(s) {
       byId.set(s.id, s);
@@ -76,16 +91,16 @@
       return Object.values(phrases).filter(p => p && p.id && p.key).map(toString);
     }
 
-    const search = (query, page) => request({
+    const search = (query, page, isExact = false) => searches(() => request({
       project_id: polishText.PROJECT_ID, target_language_id: polishText.TARGET_LANGUAGE_ID, file_id: 'all', filter: 'all', custom_filter: '', query,
-      search_option: 0, case_sensitive: 0, search_full_match: 0, search_strict: 0, show_contextual_strings: 0, page, request: 1,
-    });
+      search_option: 0, case_sensitive: 0, search_full_match: 0, search_strict: isExact ? 1 : 0, show_contextual_strings: 0, page, request: 1,
+    }));
 
     /** Every string found, or an error: never only some of the pages. */
-    async function searchAll(query) {
+    async function searchAll(query, isExact) {
       const found = new Map();
       for (let page = 1; ; page++) {
-        const strings = await search(query, page), before = found.size;
+        const strings = await search(query, page, isExact), before = found.size;
         for (const s of strings) found.set(s.id, s);
         if (strings.length < PAGE_SIZE || found.size === before) return [...found.values()];
       }
@@ -115,7 +130,7 @@
 
     function findCzech(text) {
       if (!czech.has(text)) {
-        const work = searchAll(text).then(strings => {
+        const work = searchAll(text, true).then(strings => {
           strings.forEach(remember);
           return strings.filter(s => CHOICE_KEY.test(s.key) && s.cs === text);
         });
@@ -125,26 +140,16 @@
       return czech.get(text);
     }
 
-    function next() {
-      while (running < POLISH_AT_ONCE && waiting.length) {
-        running++;
-        waiting.shift()().finally(() => { running--; next(); });
-      }
-    }
-
     function polishOf(id) {
       if (!polishTexts.has(id)) {
-        polishTexts.set(id, new Promise(done => {
-          waiting.push(async () => {
-            let text = null;
-            try {
-              const result = await polish.get(id);
-              if (result.source === 'api') text = result.text; // from the page it would be the open string's
-            } catch (_) { /* no text */ }
-            if (text === null) polishTexts.delete(id);
-            done(text);
-          });
-          next();
+        polishTexts.set(id, polishRequests(async () => {
+          let text = null;
+          try {
+            const result = await polish.get(id);
+            if (result.source === 'api') text = result.text; // from the page it would be the open string's
+          } catch (_) { /* no text */ }
+          if (text === null) polishTexts.delete(id);
+          return text;
         }));
       }
       return polishTexts.get(id);

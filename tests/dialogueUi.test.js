@@ -35,7 +35,8 @@ function crowdinPanel(doc) {
 }
 
 function setup({ doc = fakeDom(), isOpen = true } = {}) {
-  doc.heightOf = el => (/^(row|lab)\b/.test(el.className) ? 20 : null);
+  doc.heightOf = el => (/^(row|lab)\b/.test(el.className) ? 20 : el.className === 'hdr' ? 26 : null);
+  doc.isPositioned = el => el.className === 'conv';
   const calls = [];
   const handlers = Object.fromEntries(['onLine', 'onPlay', 'onToggle', 'onToggleAll', 'onPlace', 'onVisible', 'onRowsShown', 'onAction'].map(name => [name, (...args) => calls.push([name, ...args])]));
   const ui = dialogueUi.create(doc, handlers);
@@ -256,6 +257,15 @@ test('a notice with an action and a link; no view at all', () => {
   assert.equal(q('.notice').hidden, true);
 });
 
+test('a line being opened, a quiet notice, and tooltips of actions', () => {
+  const { ui, rowOf, q } = setup();
+  ui.render(viewOf([line(1), line(2)]), { openingId: '2', notice: { message: 'Open the `Data` folder', tone: 'info', actions: [{ id: 'a', label: 'A', title: 'Tip' }] } });
+  assert.deepEqual([1, 2].map(n => rowOf(`main/${n}`).getAttribute('aria-busy')), [null, 'true']);
+  assert.ok(q('.notice').classList.contains('info'));
+  assert.equal(q('.notice').querySelector('code').textContent, 'Data');
+  assert.equal(q('.notice').querySelector('button').title, 'Tip');
+});
+
 test('playing: the button, the pause sign and the progress', () => {
   const { ui, rowOf, calls } = setup();
   const show = more => ui.render(viewOf([line(1), line(2), line(3)]), { canPlay: key => key !== 'K_3', ...more });
@@ -294,7 +304,7 @@ test('a redraw keeps the clicked row where it was', () => {
   const { ui, q, rowOf } = setup();
   const rows = more => [line(1), choice(0, { open: more }), ...(more ? [line(20, { indent: 1 }), line(21, { indent: 1 })] : []), choice(1), line(2), line(3), line(4), line(5)];
   const list = q('.conv');
-  list.height = 60;
+  list.height = 100;
   ui.render(viewOf(rows(true)), {});
   list.scrollTop = 40;
   const at = () => rowOf('m0.1').offsetTop - list.scrollTop;
@@ -310,7 +320,7 @@ test('a new conversation shows its selected row; one already in view stays where
   const rows = selected => Array.from({ length: 30 }, (_, i) => line(i, { selected: i === selected }));
   const list = q('.conv');
   list.height = 200;
-  const isInView = n => { const top = rowOf(`main/${n}`).offsetTop - list.scrollTop; return top >= 0 && top < 200; };
+  const isInView = n => { const top = rowOf(`main/${n}`).offsetTop - list.scrollTop; return top >= 26 && top + 20 <= 200; }; // 26: the column heads cover the top
   ui.render(viewOf(rows(20)), {});
   assert.ok(isInView(20));
   const top = list.scrollTop;
@@ -320,6 +330,37 @@ test('a new conversation shows its selected row; one already in view stays where
   assert.ok(isInView(2));
   ui.render(viewOf(rows(1), { id: 'OTHER' }), {});
   assert.ok(isInView(1));
+});
+
+test('a row under the column heads is not in view', () => {
+  const { ui, q, rowOf } = setup();
+  const rows = selected => Array.from({ length: 30 }, (_, i) => line(i, { selected: i === selected }));
+  const list = q('.conv');
+  list.height = 200;
+  ui.render(viewOf(rows(20)), {});
+  list.scrollTop = rowOf('main/18').offsetTop - 10;
+  ui.render(viewOf(rows(18)), {});
+  assert.ok(rowOf('main/18').offsetTop - list.scrollTop >= 26);
+});
+
+test('while the texts arrive, a conversation stays at its top; not once the user has scrolled', () => {
+  const { doc, ui, q, rowOf } = setup();
+  const rows = more => Array.from({ length: 30 }, (_, i) => line(i, { selected: i === 3, ...more }));
+  const list = q('.conv');
+  list.height = 200;
+  doc.heightOf = el => (!/^row\b/.test(el.className) ? null : /…/.test(el.textContent) ? 20 : /delší/.test(el.textContent) ? 45 : 30);
+  const top = () => rowOf('main/3').offsetTop - list.scrollTop;
+  ui.render(viewOf(rows({ loading: true, en: '', cs: '', pl: undefined, id: null })), {});
+  const small = top();
+  ui.render(viewOf(rows()), {});
+  assert.equal(list.scrollTop, 0);
+  assert.ok(top() > small);
+
+  list.dispatch('wheel');
+  list.scrollTop = 10;
+  const before = top();
+  ui.render(viewOf(rows({ cs: 'delší' })), {});
+  assert.equal(top(), before);
 });
 
 test('rows that did not change are not drawn again', () => {

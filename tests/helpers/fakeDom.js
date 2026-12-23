@@ -85,7 +85,11 @@ class Element {
   get offsetHeight() { return !this.isShown ? 0 : this.height ?? this.ownerDocument.heightOf(this) ?? (this.children.length ? this.children.reduce((sum, c) => sum + c.offsetHeight, 0) : 20); }
   get offsetWidth() { if (!this.isShown) return 0; for (let n = this; n; n = n.parentNode || n.host) if (n.width !== null) return n.width; return 500; }
   get clientHeight() { return this.offsetHeight; }
-  get offsetTop() { let top = 0; for (const c of this.parentNode.children) { if (c === this) break; top += c.offsetHeight; } return top; }
+  get offsetTop() {
+    let top = 0;
+    for (const c of this.parentNode.children) { if (c === this) break; top += c.offsetHeight; }
+    return top + (this.parentNode.parentNode && !this.ownerDocument.isPositioned(this.parentNode) ? this.parentNode.offsetTop : 0);
+  }
 }
 
 function fakeDom() {
@@ -117,6 +121,7 @@ function fakeDom() {
   doc.documentElement.append(doc.body);
   // For tests only:
   doc.heightOf = () => null;
+  doc.isPositioned = () => true; // whether an element is what its children's offsetTop counts from
   doc.resized = () => observers.resize.forEach(o => o.fn([], o));
   /** Scrolls elements into view, as far as an IntersectionObserver is concerned. */
   doc.appear = test => { for (const o of observers.intersection) { const seen = [...o.targets].filter(test); if (seen.length) o.fn(seen.map(target => ({ target, isIntersecting: true })), o); } };

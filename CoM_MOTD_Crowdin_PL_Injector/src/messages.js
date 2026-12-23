@@ -105,13 +105,26 @@
     },
   };
 
+  // What the Dialogue section says, in the same format.
+  const RETRY = 'retry-texts';
+  const dialogue = {
+    RETRY,
+    LOOKING: 'Looking for this choice…',
+    setup: () => ({ message: "Conversations come from the game's files. Complete the setup in the player first.", tone: 'info', actions: [ACTION.selectFiles] }),
+    loading: () => ({ message: "Reading the game's conversations…", tone: 'info' }),
+    noScripts: () => ({ message: `The game's script file is missing. ${SELECT_AGAIN}`, tone: 'warn', actions: [ACTION.selectFiles] }),
+    readFailed: () => ({ message: "Couldn't read the conversations from the game's files. Select them again.", tone: 'warn', actions: [ACTION.selectFiles] }),
+    textsFailed: () => ({ message: "Couldn't load the texts.", tone: 'warn', actions: [{ id: RETRY, label: 'Try again' }] }),
+    jumpFailed: url => ({ message: "Couldn't open this line.", tone: 'warn', link: { href: url, label: 'Open it in a new tab' } }),
+  };
+
   /** The entry recorded by the last chosen voice if there is one, else the first. */
   function chooseEntry(entries, lastVoice) {
     if (!entries || !entries.length) return null;
     return entries.find(e => e.voice != null && e.voice === lastVoice) || entries[0];
   }
 
-  const api = { DLC_URL, POLISH_UNAVAILABLE, status, chooseEntry };
+  const api = { DLC_URL, POLISH_UNAVAILABLE, status, dialogue, chooseEntry };
   NS.messages = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);

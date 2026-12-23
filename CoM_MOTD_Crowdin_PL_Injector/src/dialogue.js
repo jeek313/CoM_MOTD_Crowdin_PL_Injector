@@ -1,0 +1,318 @@
+// Runs the "Dialogue" section: finds the conversation of the selected string, loads its texts, and answers clicks.
+// Requests nothing while the section is closed.
+(function (root) {
+  'use strict';
+  const NS = (root.CoMPL = root.CoMPL || {});
+  const util = NS.util || require('./util.js');
+  const messages = NS.messages || require('./messages.js');
+  const crowdinStrings = NS.crowdinStrings || require('./crowdinStrings.js');
+  const dialogueView = NS.dialogueView || require('./dialogueView.js');
+
+  const LOG = '[CoM_MOTD_Crowdin_PL_Injector]';
+  const SAVED_AFTER_MS = 1500; // Crowdin moves to the next string before the last one is saved
+  const ARRIVED_AFTER_MS = 1000; // a pressed row is the selected string well before this
+
+  /**
+   * @param {object} deps
+   * @param {(handlers: object) => object} deps.createUi                    see dialogueUi.create
+   * @param {(onFail: (url: string) => void) => Function} deps.createJump   gives lineJump's jump(string)
+   * @param {object} deps.strings                                           from crowdinStrings
+   * @param {object} deps.engine                                            from playback, the section's own
+   * @param {(key: string) => boolean} deps.hasRecording
+   * @param {(key: string, voice: number|null) => Promise<object|null>} deps.loadAudio
+   * @param {() => void} deps.onPlay                                        a line here starts playing
+   * @param {(id: string) => void} deps.onAction                            a button of a notice from setNotice
+   * @param {(fn: () => void) => void} deps.frame                           requestAnimationFrame
+   * @param {(ms: number) => Promise<void>} deps.wait
+   */
+  function create({ createUi, createJump, strings, engine, hasRecording, loadAudio, onPlay, onAction, frame, wait }) {
+    let index = null;
+    let notice = null;         // why there is no index
+    let isVisible = false;
+    let current = { key: null, stringId: null };
+    let isChangedWhileHidden = false;
+    let open = null;           // the conversation shown: {status, places, at, conversation, toggled, isLoaded, hasFailed}
+    let view = null;
+    let problem = null;        // a jump or a recording that failed
+    let opening = null;        // ID of the string a click is opening
+    let deferred = null;       // a string Crowdin selected on the way there
+    let playing = null;        // {key, voice, isLoaded}
+    let isDrawing = false, isTicking = false;
+    const showGuard = util.createLatestGuard(), playGuard = util.createLatestGuard();
+    const polish = new Map();  // string's ID -> text, null when there is none
+    const asked = new Set();   // IDs whose Polish is on its way
+    const byText = new Map();  // Czech text -> the choices in Crowdin that have it
+
+    const ui = createUi({ onLine, onPlay: onPlayLine, onToggle, onToggleAll, onPlace, onVisible, onRowsShown: ids => ids.forEach(askPolish), onAction: onUiAction });
+    const jump = createJump(url => { problem = messages.dialogue.jumpFailed(url); });
+
+    // ---- reading a conversation ----
+
+    /** Everything in a conversation that has a string in Crowdin: its lines, and the texts of its choices. */
+    function partsOf({ topic, steps }) {
+      const lines = [], links = topic ? [topic] : [];
+      (function walk(list) {
+        for (const s of list) {
+          if (s.t === 'line') lines.push(s.key);
+          for (const o of s.options || []) { if (s.t === 'choices' && o.links) links.push(o.links); walk(o.steps); }
+        }
+      })(steps);
+      return { lines, links };
+    }
+
+    const byName = links => crowdinStrings.resolve(links, strings.get);
+
+    /** The Crowdin string of a choice. By its text only if there is no doubt: the selected one, one from the same file, or the only one. */
+    function resolve(links) {
+      const named = byName(links), same = named || !links ? [] : byText.get(links.text) || [];
+      return named || same.find(s => s.id === current.stringId) || same.find(s => open && s.fileId === open.fileId) || (same.length === 1 ? same[0] : null);
+    }
+
+    const isIn = (conversation, stringId) => {
+      const { lines, links } = partsOf(conversation);
+      return lines.some(k => (strings.get(k) || {}).id === stringId) || links.some(l => (resolve(l) || {}).id === stringId);
+    };
+
+    // ---- drawing ----
+
+    function viewNow() {
+      if (!open) return null;
+      const { status, places, at, conversation, toggled, isLoaded, isLooking } = open;
+      if (isLooking) return { id: null, header: null, rows: [], message: messages.dialogue.LOOKING, needPolish: [] };
+      return dialogueView.build({
+        conversation, status, get: strings.get, resolve, polish: id => polish.get(id), selectedId: current.stringId, selectedKey: current.key,
+        toggled, places: { index: at, count: places.length }, questTitle: index.questTitle, isLoading: !isLoaded,
+      });
+    }
+
+    function draw() {
+      if (!isVisible) return;
+      view = viewNow();
+      ui.render(view, {
+        playingKey: engine.playing && playing ? playing.key : null, canPlay: hasRecording, openingId: opening,
+        notice: problem || (open && open.hasFailed ? messages.dialogue.textsFailed() : null) || notice,
+      });
+      if (view) view.needPolish.forEach(askPolish);
+    }
+
+    /** Draws once for everything that arrives until the next frame. */
+    function drawSoon() {
+      if (isDrawing) return;
+      isDrawing = true;
+      frame(() => { isDrawing = false; draw(); });
+    }
+
+    // ---- texts ----
+
+    async function load(force) {
+      const token = showGuard.next(), isCurrent = () => showGuard.isCurrent(token), shown = open;
+      const { lines, links } = partsOf(shown.conversation);
+      const prefixes = crowdinStrings.prefixesFor([current.key, ...lines, ...links.flatMap(l => l.names)]);
+      shown.hasFailed = false;
+      try {
+        await Promise.all(prefixes.map(p => strings.load([p], { force }).then(() => { if (isCurrent()) drawSoon(); })));
+      } catch (err) {
+        console.warn(LOG, 'loading the texts of a conversation failed', err);
+        if (isCurrent()) { shown.hasFailed = true; draw(); }
+        return;
+      }
+      if (!isCurrent()) return;
+      const known = lines.map(strings.get).find(Boolean);
+      shown.fileId = known ? known.fileId : null;
+      shown.isLoaded = true;
+      draw();
+      const texts = new Set(links.filter(l => l.text && !byName(l) && !byText.has(l.text)).map(l => l.text));
+      for (const text of texts) {
+        strings.findCzech(text).then(found => { byText.set(text, found); if (isCurrent()) drawSoon(); }, () => { /* it stays without a string */ });
+      }
+    }
+
+    function askPolish(id) {
+      if (polish.has(id) || asked.has(id)) return;
+      asked.add(id);
+      strings.polishOf(id).then(text => { asked.delete(id); polish.set(id, text); drawSoon(); });
+    }
+
+    // ---- which conversation ----
+
+    function enter(status, places, at) {
+      stop();
+      for (const [id, text] of polish) if (text === null) polish.delete(id); // it may have failed: ask again
+      open = { status, places, at, conversation: index.conversation(places[at]), toggled: new Map(), isLoaded: false, hasFailed: false, fileId: null };
+    }
+
+    /** Shows the conversation of the selected string: the one already open if the string is in it, else its first. */
+    function show(force = false) {
+      showGuard.next();
+      const { key, stringId } = current;
+      if (!index || !key) { open = null; draw(); return; }
+      const status = index.status(key), places = index.places(key);
+      if (open && open.conversation) {
+        const { place } = open.conversation, at = places.findIndex(p => p.id === place.id);
+        if (at >= 0 || isIn(open.conversation, stringId)) {
+          // Branches that are open stay open. A closed one opens if the string is in it.
+          const toggled = new Map(view ? view.rows.filter(r => r.open).map(r => [r.optionId, true]) : []);
+          Object.assign(open, at >= 0 ? { status, places, at } : { status: 'conversation', places: [place], at: 0 }, { toggled });
+          draw();
+          load(force);
+          return;
+        }
+      }
+      if (places.length) {
+        enter(status, places, 0);
+        draw();
+        load(force);
+      } else if (status === 'unplaced') {
+        placeByText();
+      } else {
+        stop();
+        open = { status, places, at: 0, conversation: null, toggled: new Map(), isLoaded: true };
+        draw();
+      }
+    }
+
+    /** A choice whose key says nothing: finds the conversation that offers the same words. */
+    async function placeByText() {
+      const token = showGuard.next(), { key, stringId } = current;
+      stop();
+      const looking = open = { status: 'unplaced', places: [], at: 0, conversation: null, toggled: new Map(), isLoaded: false, isLooking: true };
+      draw();
+      try {
+        await strings.load(crowdinStrings.prefixesFor([key]));
+      } catch (err) {
+        console.warn(LOG, 'loading a choice failed', err);
+        looking.hasFailed = true;
+      }
+      if (!showGuard.isCurrent(token)) return;
+      looking.isLooking = false;
+      const string = strings.byId(stringId) || strings.get(key), places = string && string.cs ? index.placeByText(string.cs) : [];
+      if (places.length) enter('conversation', places, 0);
+      draw();
+      if (places.length) load();
+    }
+
+    // ---- the user ----
+
+    function onVisible(visible) {
+      isVisible = visible;
+      if (!visible) { engine.pause(); return; }
+      show(isChangedWhileHidden); // what was loaded before may have been edited since
+      isChangedWhileHidden = false;
+    }
+
+    function onToggle(optionId) {
+      const row = view.rows.find(r => r.optionId === optionId);
+      open.toggled.set(optionId, !row.open);
+      draw();
+    }
+
+    function onToggleAll(groupId, isOpen) {
+      for (const id of view.rows.find(r => r.kind === 'group' && r.id === groupId).optionIds) open.toggled.set(id, isOpen);
+      draw();
+    }
+
+    function onPlace(delta) {
+      const { status, places, at } = open;
+      enter(status, places, (at + delta + places.length) % places.length);
+      draw();
+      load();
+    }
+
+    /** Opens a line in Crowdin. The section stays as it is until Crowdin is there. */
+    async function onLine(id) {
+      const string = strings.byId(id);
+      if (!string || id === opening || (id === current.stringId && !opening)) return;
+      problem = null;
+      opening = id;
+      draw();
+      const outcome = await jump(string);
+      if (opening === id && outcome !== 'failed') await wait(ARRIVED_AFTER_MS);
+      if (opening !== id) return;
+      opening = null;
+      const next = deferred;
+      deferred = null;
+      if (next) change(next); else draw();
+    }
+
+    function onUiAction(id) {
+      if (id !== messages.dialogue.RETRY) onAction(id); // at once: a file dialog only opens during the click
+      else if (open && open.conversation) { load(); draw(); } else show();
+    }
+
+    // ---- playing ----
+
+    function stop() {
+      playGuard.next();
+      if (playing) { playing = null; engine.unload(); }
+    }
+
+    async function onPlayLine(key, voice) {
+      if (playing && playing.isLoaded && playing.key === key && playing.voice === voice) {
+        if (engine.playing) engine.pause(); else { onPlay(); engine.play(); }
+        return;
+      }
+      stop();
+      const token = playGuard.next(), line = playing = { key, voice, isLoaded: false };
+      problem = null;
+      try {
+        const decoded = await loadAudio(key, voice);
+        if (!playGuard.isCurrent(token) || !decoded) return;
+        line.isLoaded = true;
+        onPlay();
+        engine.load(decoded);
+        engine.play();
+      } catch (err) {
+        if (!playGuard.isCurrent(token)) return;
+        console.warn(LOG, `could not play ${key}`, err);
+        problem = err && err.code === 'stale' ? messages.status.stale() : messages.status.playError(key, err);
+      }
+      drawSoon();
+    }
+
+    function tick() {
+      isTicking = engine.playing;
+      if (!isTicking) return;
+      ui.setProgress(engine.position / engine.duration);
+      frame(tick);
+    }
+    engine.onChange(() => {
+      drawSoon();
+      if (engine.playing && !isTicking) { isTicking = true; frame(tick); }
+    });
+
+    // ---- the editor ----
+
+    function change(next) {
+      const left = current.stringId;
+      current = next;
+      problem = null;
+      if (!isVisible) { isChangedWhileHidden = true; return; }
+      show();
+      // Most likely edited: ask for it again.
+      if (left) wait(SAVED_AFTER_MS).then(() => (isVisible ? strings.refresh(left).then(drawSoon) : null)).catch(() => { /* it stays as it was */ });
+    }
+
+    return {
+      ui,
+      /** @param {{key: string, stringId: string}} next  the string selected in Crowdin */
+      setString(next) {
+        if (opening && next.stringId !== opening) { deferred = next; return; } // opening a file selects its first string
+        opening = deferred = null;
+        change(next);
+      },
+      setIndex(next) {
+        index = next;
+        stop();
+        open = null;
+        if (isVisible) show();
+      },
+      /** @param {object|null} next  what to show while there is no index, in the player's status format */
+      setNotice(next) { notice = next; draw(); },
+      pause: () => engine.pause(),
+    };
+  }
+
+  const api = { create };
+  NS.dialogue = api;
+  if (typeof module === 'object' && module.exports) module.exports = api;
+})(globalThis);

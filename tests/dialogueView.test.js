@@ -59,6 +59,8 @@ test('a line: speaker, texts, status, voice and note', () => {
 });
 
 test('before the texts arrive: structure and speakers, lines marked as loading, the game\'s text for choices', () => {
+  const early = build([choices({ links: links(['NOWHERE'], { sameAsLine: 'YES' }), when: null, steps: [marvin('YES')] })], { isLoading: true, selectedKey: 'YES' });
+  assert.deepEqual(early.rows.filter(r => r.selected).map(r => r.kind), ['choice', 'line']); // the same string, before it is known
   const view = build(TWO, { isLoading: true, selectedKey: 'yes' });
   assert.deepEqual(short(view), ['Kurt: Q', '[Marvin can answer]', '> Text ve hře', '  Marvin: YES', '  Kurt: YES_2', '  Kurt: YES_3', '> Text ve hře', '[After either answer]', 'Kurt: AFTER', '[Back to Kurt\'s other topics]']);
   assert.equal(view.rows[0].loading, true);
@@ -162,7 +164,9 @@ test('labels: "Marvin can answer", "After either answer", "Conversation ends", "
 test('outside a topic there are no other topics to go back to', () => {
   const trigger = { place: { id: 'SCENE', kind: 'trigger', fn: 1, name: 'SCENE' }, npc: null };
   assert.deepEqual(short(build([line('A'), TOPICS], { conv: trigger })), ['Kurt: A']);
-  assert.deepEqual(short(build([line('A'), END], { conv: trigger })), ['Kurt: A', '[Conversation ends]']);
+  assert.deepEqual(short(build([line('A'), END], { conv: trigger })), ['Kurt: A']); // a remark is not a conversation
+  const withChoices = build([choices(option(null, 'YES', [marvin('YES'), END]), option(null, 'NO_CHOICE', [END]))], { conv: trigger, toggled: new Map([['m0.0', true]]) });
+  assert.deepEqual(short(withChoices), ['[Marvin can answer]', '> Text ve hře', '  Marvin: YES', '  [Conversation ends]', '> Text ve hře']);
 });
 
 const GOLD = ['if you have 10 gold'];

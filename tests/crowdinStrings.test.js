@@ -149,8 +149,16 @@ test('findCzech returns only _Choice and _Description strings with exactly that 
   ]));
   assert.deepEqual((await strings.findCzech('Teď ne.')).map(s => s.key), ['A_Choice', 'B_Description']);
   assert.equal(requests[0].fields.query, 'Teď ne.');
+  assert.equal(requests[0].fields.search_strict, '1'); // the whole text, or "Ano." would find thousands
   await strings.findCzech('Teď ne.');
   assert.equal(requests.length, 1);
+});
+
+test('at most four searches at a time', async () => {
+  let running = 0, most = 0;
+  const { strings } = setup(async () => { most = Math.max(most, ++running); await new Promise(r => setImmediate(r)); running--; return answer([]); });
+  await strings.load(Array.from({ length: 11 }, (_, i) => `DIA_${String.fromCharCode(65 + i)}`));
+  assert.equal(most, 4);
 });
 
 test('Polish: at most four requests at a time, each string once', async () => {

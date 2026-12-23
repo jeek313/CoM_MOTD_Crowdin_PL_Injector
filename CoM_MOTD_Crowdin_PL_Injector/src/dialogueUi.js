@@ -26,10 +26,10 @@
   const CSS = `
     :host { all: initial; display: block; height: 100%; min-width: 0;
       --panel: #f4f5f5; --ink: #2b2d30; --muted: #63676d; --line: #dcdddd; --hover: #e9f0fd; --current: #ffffff;
-      --accent: #2f6fde; --on-accent: #ffffff; --track: #d5d9e0; --warn: #8a5200; --ok: #2f9a38; --todo: #3f78c4; --none: #c8402f; }
+      color-scheme: light; --accent: #2f6fde; --on-accent: #ffffff; --track: #d5d9e0; --warn: #8a5200; --ok: #2f9a38; --todo: #3f78c4; --none: #c8402f; }
     :host([data-theme="dark"]) {
       --panel: #2c3139; --ink: #e6e8eb; --muted: #a3a9b2; --line: #454b55; --hover: #35404f; --current: #1f2329;
-      --accent: #6ea0ff; --on-accent: #10131a; --track: #4b525d; --warn: #f0b35a; --ok: #6dc271; --todo: #5b89c6; --none: #e0705f; }
+      color-scheme: dark; --accent: #6ea0ff; --on-accent: #10131a; --track: #4b525d; --warn: #f0b35a; --ok: #6dc271; --todo: #5b89c6; --none: #e0705f; }
     * { box-sizing: border-box; min-width: 0; }
     [hidden] { display: none !important; }
     button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: start; }
@@ -46,7 +46,9 @@
     .sw svg { width: 14px; height: 20px; stroke-width: 2.2; }
     .notice, .about { flex: none; padding: 0 14px 9px; font-size: 13px; overflow-wrap: anywhere; }
     .notice { color: var(--warn); }
+    .notice.info { color: var(--muted); }
     .notice b { font-weight: 600; }
+    .notice code { font-family: Consolas, monospace; font-size: 12px; }
     .notice .actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
     .notice .actions button, .notice a, .lab button { color: var(--accent); }
     .notice .actions button, .notice a { text-decoration: underline; }
@@ -57,9 +59,11 @@
     .place { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; margin-top: 3px; }
     .place button { width: 22px; height: 20px; text-align: center; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); }
     .place button:hover { background: var(--hover); }
-    .conv { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0 14px; position: relative; container-type: inline-size; }
+    .conv { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; scrollbar-width: thin; padding: 4px 0 14px; position: relative; container-type: inline-size; }
     .row { position: relative; display: flex; align-items: flex-start; gap: 9px; padding: 6px 12px 6px calc(20px + var(--i) * 18px); }
     .row:hover { background: var(--hover); }
+    .row[aria-busy] { background: var(--hover); box-shadow: inset 3px 0 var(--track); cursor: progress; }
+    .row[aria-busy] button { cursor: progress; }
     .row[aria-current] { background: var(--current); box-shadow: inset 3px 0 var(--accent); }
     .p { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; background: var(--track); color: var(--ink); }
     .p svg { width: 13px; height: 13px; fill: currentColor; stroke: none; }
@@ -346,10 +350,13 @@
 
     let last = { view: null, state: {} };
     let drawn = new Map();   // rowId -> {node, look}: unchanged rows keep their node
-    let shown = null;        // the conversation on screen and its selected row: {id, selected}
+    let shown = null;        // the conversation on screen: {id, selected: its row, isUntouched: the user hasn't scrolled or clicked in it}
     let clicked = null;      // the row the user clicked last
 
     const topOf = node => node.offsetTop - conv.scrollTop;
+    for (const type of ['wheel', 'mousedown']) conv.addEventListener(type, () => { if (shown) shown.isUntouched = false; }, { passive: true });
+    /** The top of the list that the column heads cover. */
+    const covered = () => (section.classList.contains('cols') ? head.offsetHeight : 0);
     const isInView = node => topOf(node) + node.offsetHeight > 0 && topOf(node) < conv.clientHeight;
     const nodeOf = rowId => (drawn.has(rowId) ? drawn.get(rowId).node : null);
 
@@ -363,13 +370,14 @@
       return null;
     }
 
-    function drawRows(next, { playingKey = null, canPlay = () => true }) {
+    function drawRows(next, { playingKey = null, openingId = null, canPlay = () => true }) {
       const langs = shownLanguages().map(([id]) => id), now = new Map();
       next.forEach((row, i) => {
-        const isLine = row.kind === 'line', isPlaying = isLine && row.key === playingKey, hasRecording = isLine && canPlay(row.key);
-        const look = JSON.stringify([row, langs, isPlaying, hasRecording, row.pl === undefined]);
+        const isLine = row.kind === 'line', isPlaying = isLine && row.key === playingKey, hasRecording = isLine && canPlay(row.key), isOpening = !!row.id && row.id === openingId;
+        const look = JSON.stringify([row, langs, isPlaying, hasRecording, isOpening, row.pl === undefined]);
         const known = drawn.get(row.rowId);
         const node = known && known.look === look ? known.node : draw(row, isPlaying, hasRecording);
+        if (isOpening) node.setAttribute('aria-busy', 'true');
         now.set(row.rowId, { node, look });
         if (rows.childNodes[i] !== node) rows.insertBefore(node, rows.childNodes[i] || null);
         const needsPolish = settings.langs.pl && !!row.id && row.pl === undefined;
@@ -398,8 +406,13 @@
       notice.replaceChildren();
       notice.hidden = !info;
       if (!info) return;
-      notice.append(el('div', '', ...util.markup(info.message).map(p => (p.bold ? el('b', '', p.text) : p.text))));
-      const actions = el('div', 'actions', ...(info.actions || []).map(a => button('', '', () => handlers.onAction(a.id), a.label)));
+      notice.classList.toggle('info', info.tone === 'info');
+      notice.append(el('div', '', ...util.markup(info.message).map(p => (p.bold ? el('b', '', p.text) : p.code ? el('code', '', p.text) : p.text))));
+      const actions = el('div', 'actions', ...(info.actions || []).map(a => {
+        const b = button('', '', () => handlers.onAction(a.id), a.label);
+        if (a.title) b.title = a.title;
+        return b;
+      }));
       if (info.link) {
         const a = noFocus(el('a', '', info.link.label));
         a.href = info.link.href;
@@ -426,6 +439,7 @@
       const anchor = isSame ? anchorFor(next) : null;
       const selected = selectedRow ? selectedRow.rowId : null;
       const isMoved = !isSame || shown.selected !== selected;
+      const isUntouched = !isSame || (shown.isUntouched && !isMoved); // rows still grow while texts arrive: keep the start in view
 
       updateLayout();
       head.replaceChildren(...shownLanguages().map(([, short]) => el('span', '', short)));
@@ -434,12 +448,12 @@
       drawAbout(view);
       drawNotice(state.notice || null);
       drawRows(next, state);
-      shown = view && visible ? { id: view.id, selected } : null;
+      shown = view && visible ? { id: view.id, selected, isUntouched } : null;
 
-      if (!isSame) conv.scrollTop = 0;
+      if (isUntouched) conv.scrollTop = 0;
       else if (anchor) conv.scrollTop += topOf(nodeOf(anchor.id)) - anchor.top;
-      const node = isMoved && selected !== null ? nodeOf(selected) : null;
-      if (node && !(topOf(node) >= 0 && topOf(node) + node.offsetHeight <= conv.clientHeight)) conv.scrollTop = Math.max(0, node.offsetTop - conv.clientHeight / 3);
+      const node = (isMoved || isUntouched) && selected !== null ? nodeOf(selected) : null;
+      if (node && !(topOf(node) >= covered() && topOf(node) + node.offsetHeight <= conv.clientHeight)) conv.scrollTop = Math.max(0, node.offsetTop - conv.clientHeight / 3);
     }
 
     const resized = new win.ResizeObserver(() => { updateLayout(); updateVisible(); });
@@ -474,8 +488,8 @@
 
       /**
        * @param {object|null} view  from dialogueView.build
-       * @param {{playingKey?: string|null, canPlay?: (key: string) => boolean, notice?: object|null}} state
-       *   notice: {message, actions?: [{id, label}], link?: {href, label}}
+       * @param {{playingKey?: string|null, openingId?: string|null, canPlay?: (key: string) => boolean, notice?: object|null}} state
+       *   openingId: the string a click is opening; notice: {message, tone?, actions?: [{id, label, title?}], link?: {href, label}}
        */
       render(view, state = {}) {
         last = { view, state };

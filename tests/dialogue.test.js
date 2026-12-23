@@ -1,0 +1,336 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const dialogue = require('../CoM_MOTD_Crowdin_PL_Injector/src/dialogue.js');
+
+const KURT = { name: 'Kurt', instance: 'BAU_701_KURT', isHero: false }, MARVIN = { name: 'Marvin', instance: 'PC_HERO', isHero: true };
+const line = (key, who = KURT, voice = 1) => ({ t: 'line', key, who, voice });
+const place = name => ({ id: name, kind: 'topic', fn: 1, name });
+const links = (text, ...names) => ({ names, sameAsLine: null, text });
+
+/** Kurt's topic: a line, then two answers with a line each. */
+const TOPIC = {
+  place: place('DIA_KURT_A'), npc: KURT, npcStarts: true, topic: null,
+  steps: [line('DIA_KURT_A_01_01'), {
+    t: 'choices', id: 'm0', options: [
+      { id: 'm0.0', links: links('Ano.', 'DIA_KURT_A_YES_CHOICE'), when: null, steps: [line('DIA_KURT_A_YES_15_01', MARVIN, 15), line('DIA_KURT_A_YES_01_02')] },
+      { id: 'm0.1', links: links('Teď ne.', 'DIA_KURT_A_NO_CHOICE'), when: null, steps: [line('DIA_KURT_A_NO_15_01', MARVIN, 15)] },
+    ],
+  }, line('DIA_KURT_A_01_09')],
+};
+const other = (name, ...keys) => ({ place: place(name), npc: KURT, npcStarts: true, topic: null, steps: keys.map(k => line(k)) });
+const SHARED = Array.from({ length: 6 }, (_, i) => other(`DIA_SHOP_${i + 1}`, `DIA_SHOP_${i + 1}_01_01`, 'DIA_SHARED_01_01', 'DIA_SHARED_01_02'));
+
+function fakeIndex(conversations = [TOPIC, ...SHARED, other('DIA_KURT_B', 'DIA_KURT_B_01_01')]) {
+  const linesOf = steps => steps.flatMap(s => (s.t === 'line' ? [s.key] : s.options.flatMap(o => [...o.links.names, ...linesOf(o.steps)])));
+  const places = key => conversations.filter(c => linesOf(c.steps).includes(key.toUpperCase())).map(c => c.place);
+  return {
+    status: key => (places(key).length ? 'conversation' : /_CHOICE$/i.test(key) ? 'unplaced' : 'other'),
+    places,
+    conversation: p => conversations.find(c => c.place.id === p.id),
+    placeByText: text => (text === 'Teď ne.' ? [TOPIC.place] : []),
+    questTitle: () => null,
+  };
+}
+
+const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(r => setImmediate(r)); };
+
+function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {} } = {}) {
+  const known = new Map(), calls = [], renders = [], pending = [], frames = [], timers = [];
+  let handlers = null, isManual = false, onFail = null;
+  const idOf = key => `id:${key}`;
+  const stringOf = key => ({ id: idOf(key), key, fileId: 'f1', en: `en ${key}`, cs: `cs ${key}`, status: 'approved', ...texts[key] });
+  const everyKey = ['DIA_KURT_A_01_01', 'DIA_KURT_A_YES_CHOICE', 'DIA_KURT_A_YES_15_01', 'DIA_KURT_A_YES_01_02', 'DIA_KURT_A_NO_CHOICE', 'DIA_KURT_A_NO_15_01', 'DIA_KURT_A_01_09', 'DIA_KURT_B_01_01',
+    'DIA_SHARED_01_01', 'DIA_SHARED_01_02', ...SHARED.map((_, i) => `DIA_SHOP_${i + 1}_01_01`), 'DIA_LATER_CHOICE'].filter(k => !missing.includes(k));
+  const wait = (list, value) => new Promise((resolve, reject) => { const settleIt = { resolve: () => resolve(value && value()), reject }; if (isManual) list.push(settleIt); else settleIt.resolve(); });
+  const strings = {
+    load: (prefixes, { force = false } = {}) => {
+      calls.push(['load', ...prefixes, ...(force ? ['again'] : [])]);
+      return wait(pending, () => { for (const k of everyKey) if (prefixes.some(p => k.startsWith(p.toUpperCase()))) known.set(k, stringOf(k)); });
+    },
+    refresh: async id => { calls.push(['refresh', id]); },
+    findCzech: async text => { calls.push(['findCzech', text]); return known.size ? [{ ...stringOf('DIA_ELSEWHERE_CHOICE'), cs: text }] : []; },
+    polishOf: async id => { calls.push(['polish', id]); return `pl ${id}`; },
+    get: key => known.get(key.toUpperCase()) || null,
+    byId: id => [...known.values()].find(s => s.id === id) || null,
+  };
+  const ui = { render: (view, state) => renders.push({ view, state }), setProgress: f => calls.push(['progress', f]) };
+  const listeners = [];
+  const engine = {
+    playing: false, position: 1, duration: 4, loaded: null,
+    load(d) { this.loaded = d; this.playing = false; this.changed(); }, unload() { this.load(null); },
+    play() { this.playing = true; this.changed(); }, pause() { if (this.playing) { this.playing = false; this.changed(); } },
+    onChange: fn => listeners.push(fn), changed: () => listeners.forEach(fn => fn()),
+  };
+  const jumps = [];
+  const section = dialogue.create({
+    createUi: h => { handlers = h; return ui; },
+    createJump: fail => { onFail = fail; return string => new Promise(done => jumps.push({ string, done })); },
+    strings, engine,
+    hasRecording: () => true,
+    loadAudio: async (key, voice) => { calls.push(['audio', key, voice]); if (key === 'DIA_KURT_A_01_09') throw new Error('broken'); return { key }; },
+    onPlay: () => calls.push(['onPlay']),
+    onAction: id => calls.push(['action', id]),
+    frame: fn => frames.push(fn),
+    wait: () => new Promise(done => timers.push(done)),
+  });
+  section.setIndex(index);
+  const flush = async () => { for (let i = 0; i < 4; i++) { frames.splice(0).forEach(fn => fn()); await settle(); } };
+  const select = async key => { section.setString({ key, stringId: idOf(key) }); await flush(); };
+  if (isVisible) handlers.onVisible(true);
+  return {
+    section, handlers, calls, renders, pending, engine, jumps, select, flush, known, idOf,
+    timers: async () => { timers.splice(0).forEach(fn => fn()); await flush(); },
+    manual: () => { isManual = true; }, fail: url => onFail(url),
+    last: () => renders.at(-1), rows: () => renders.at(-1).view.rows, row: key => renders.at(-1).view.rows.find(r => r.key === key),
+    requests: () => calls.filter(c => ['load', 'refresh', 'findCzech', 'polish'].includes(c[0])),
+  };
+}
+
+test('nothing is requested while the section is closed; opening it loads', async () => {
+  const t = setup({ isVisible: false });
+  await t.select('DIA_KURT_A_01_01');
+  await t.select('DIA_KURT_B_01_01');
+  await t.timers();
+  assert.deepEqual([t.requests(), t.renders], [[], []]);
+  t.handlers.onVisible(true);
+  await t.flush();
+  assert.deepEqual(t.requests(), [['load', 'DIA_KURT_B', 'again']]);
+  assert.equal(t.row('DIA_KURT_B_01_01').cs, 'cs DIA_KURT_B_01_01');
+});
+
+test('structure and speakers show before the texts', async () => {
+  const t = setup();
+  t.manual();
+  await t.select('DIA_KURT_A_01_01');
+  const first = t.row('DIA_KURT_A_01_01');
+  assert.deepEqual([first.who, first.loading, first.selected, first.cs], ['Kurt', true, true, '']);
+  t.pending.forEach(p => p.resolve());
+  await t.flush();
+  assert.deepEqual([t.row('DIA_KURT_A_01_01').cs, t.row('DIA_KURT_A_01_01').loading], ['cs DIA_KURT_A_01_01', false]);
+});
+
+test('a late answer for the previous string draws nothing', async () => {
+  const t = setup();
+  t.manual();
+  await t.select('DIA_KURT_A_01_01');
+  const late = t.pending.splice(0);
+  await t.select('DIA_KURT_B_01_01');
+  const drawn = t.renders.length;
+  late.forEach(p => p.resolve());
+  await t.flush();
+  assert.equal(t.renders.length, drawn);
+  assert.equal(t.last().view.id, 'DIA_KURT_B');
+});
+
+test('the texts fail: the structure stays, "Couldn\'t load the texts", and "Try again" loads', async () => {
+  const t = setup();
+  t.manual();
+  await t.select('DIA_KURT_A_01_01');
+  t.pending.splice(0).forEach(p => p.reject(new Error('500')));
+  await t.flush();
+  assert.match(t.last().state.notice.message, /Couldn't load the texts/);
+  assert.equal(t.row('DIA_KURT_A_01_01').loading, true); // not "not found in Crowdin"
+  const [retry] = t.last().state.notice.actions;
+  t.handlers.onAction(retry.id);
+  t.pending.splice(0).forEach(p => p.resolve());
+  await t.flush();
+  assert.equal(t.last().state.notice, null);
+  assert.equal(t.row('DIA_KURT_A_01_01').cs, 'cs DIA_KURT_A_01_01');
+  assert.equal(t.calls.some(c => c[0] === 'action'), false);
+});
+
+test('moving to another line of the open conversation keeps it, and its opened branches', async () => {
+  const t = setup();
+  await t.select('DIA_KURT_A_YES_15_01'); // opens its own branch
+  t.handlers.onToggle('m0.1');
+  await t.select('DIA_KURT_A_01_01');
+  assert.deepEqual(t.rows().filter(r => r.kind === 'choice').map(r => r.open), [true, true]);
+  t.handlers.onToggleAll('m0', false);
+  assert.deepEqual(t.rows().filter(r => r.kind === 'choice').map(r => r.open), [false, false]);
+  await t.select('DIA_KURT_A_NO_15_01'); // a closed branch opens for the line in it
+  assert.deepEqual(t.rows().filter(r => r.kind === 'choice').map(r => r.open), [false, true]);
+  await t.select('DIA_KURT_B_01_01');
+  await t.select('DIA_KURT_A_01_01');
+  assert.deepEqual(t.rows().filter(r => r.kind === 'choice').map(r => r.open), [false, false]);
+});
+
+test('the string just left is requested again, once Crowdin has had time to save it', async () => {
+  const t = setup();
+  await t.select('DIA_KURT_A_01_01');
+  await t.select('DIA_KURT_A_01_09');
+  assert.deepEqual(t.calls.filter(c => c[0] === 'refresh'), []);
+  await t.timers();
+  assert.deepEqual(t.calls.filter(c => c[0] === 'refresh'), [['refresh', 'id:DIA_KURT_A_01_01']]);
+});
+
+test('a shared line opens at the conversation already shown, else at place 1; ‹ › switches', async () => {
+  const t = setup();
+  const at = () => [t.last().view.id, t.last().view.header.place];
+  await t.select('DIA_SHARED_01_01');
+  assert.deepEqual(at(), ['DIA_SHOP_1', { index: 0, count: 6 }]);
+  t.handlers.onPlace(-1);
+  await t.flush();
+  assert.deepEqual(at(), ['DIA_SHOP_6', { index: 5, count: 6 }]);
+  t.handlers.onPlace(1);
+  await t.flush();
+  assert.deepEqual(at(), ['DIA_SHOP_1', { index: 0, count: 6 }]);
+  await t.select('DIA_SHOP_3_01_01');
+  await t.select('DIA_SHARED_01_01');
+  assert.deepEqual(at(), ['DIA_SHOP_3', { index: 2, count: 6 }]);
+});
+
+test('a click on a line of place 5 stays in place 5', async () => {
+  const t = setup();
+  await t.select('DIA_SHARED_01_01');
+  for (let i = 0; i < 4; i++) t.handlers.onPlace(1);
+  await t.flush();
+  t.handlers.onLine('id:DIA_SHARED_01_02');
+  assert.equal(t.last().state.openingId, 'id:DIA_SHARED_01_02');
+  await t.select('DIA_KURT_B_01_01'); // Crowdin shows the first string of a file it opens
+  assert.equal(t.last().view.id, 'DIA_SHOP_5');
+  t.jumps[0].done('page');
+  await t.flush();
+  await t.select('DIA_SHARED_01_02');
+  assert.deepEqual([t.last().view.id, t.row('DIA_SHARED_01_02').selected, t.last().state.openingId], ['DIA_SHOP_5', true, null]);
+});
+
+test('a jump that ends elsewhere: the section follows Crowdin', async () => {
+  const t = setup();
+  await t.select('DIA_KURT_A_01_01');
+  t.handlers.onLine('id:DIA_KURT_A_01_09');
+  await t.select('DIA_KURT_B_01_01');
+  t.jumps[0].done('row');
+  await t.flush();
+  assert.equal(t.last().view.id, 'DIA_KURT_A');
+  await t.timers();
+  assert.deepEqual([t.last().view.id, t.last().state.openingId], ['DIA_KURT_B', null]);
+});
+
+test('clicking the selected line, or the one being opened, does nothing more', async () => {
+  const t = setup();
+  await t.select('DIA_KURT_A_01_01');
+  t.handlers.onLine('id:DIA_KURT_A_01_01');
+  t.handlers.onLine('id:DIA_KURT_A_01_09');
+  t.handlers.onLine('id:DIA_KURT_A_01_09');
+  assert.deepEqual(t.jumps.map(j => j.string.key), ['DIA_KURT_A_01_09']);
+});
+
+test('an unplaced choice is looked up by its Czech text', async () => {
+  const t = setup({ missing: ['DIA_KURT_A_NO_CHOICE'], texts: { DIA_LATER_CHOICE: { cs: 'Teď ne.' } } });
+  await t.select('DIA_LATER_CHOICE');
+  assert.equal(t.last().view.id, 'DIA_KURT_A');
+  const u = setup();
+  await u.select('DIA_LATER_CHOICE'); // its text isn't in the game
+  assert.deepEqual([u.last().view.message, u.last().view.rows], ['Couldn\'t place this choice', []]);
+});
+
+test('an unlinked choice is looked up once with findCzech', async () => {
+  const t = setup({ missing: ['DIA_KURT_A_NO_CHOICE'] });
+  await t.select('DIA_KURT_A_01_01');
+  const choice = () => t.rows().find(r => r.optionId === 'm0.1');
+  assert.equal(choice().id, 'id:DIA_ELSEWHERE_CHOICE');
+  await t.select('DIA_KURT_A_01_09');
+  assert.deepEqual(t.calls.filter(c => c[0] === 'findCzech'), [['findCzech', 'Teď ne.']]);
+});
+
+test('Polish is asked for shown rows and for the warning, nothing else', async () => {
+  const t = setup({ texts: { DIA_KURT_A_NO_CHOICE: { en: 'Not now.', cs: 'Teď ne.' }, DIA_KURT_A_NO_15_01: { en: 'Not now.', cs: 'Později.' } } });
+  await t.select('DIA_KURT_A_01_01');
+  const asked = () => t.calls.filter(c => c[0] === 'polish').map(c => c[1]).sort();
+  assert.deepEqual(asked(), ['id:DIA_KURT_A_NO_15_01', 'id:DIA_KURT_A_NO_CHOICE']);
+  t.handlers.onRowsShown(['id:DIA_KURT_A_01_01']);
+  t.handlers.onRowsShown(['id:DIA_KURT_A_01_01']);
+  await t.flush();
+  t.handlers.onRowsShown(['id:DIA_KURT_A_01_01']);
+  assert.equal(asked().length, 3);
+  assert.equal(t.row('DIA_KURT_A_01_01').pl, 'pl id:DIA_KURT_A_01_01');
+});
+
+test('playing a line pauses the player; onPlay of the player pauses the section', async () => {
+  const t = setup();
+  await t.select('DIA_KURT_A_01_01');
+  t.handlers.onPlay('DIA_KURT_A_01_01', 1);
+  await t.flush();
+  assert.deepEqual(t.calls.filter(c => c[0] === 'onPlay').length, 1);
+  assert.deepEqual([t.engine.playing, t.last().state.playingKey], [true, 'DIA_KURT_A_01_01']);
+  assert.ok(t.calls.some(c => c[0] === 'progress' && c[1] === 0.25));
+  t.section.pause();
+  await t.flush();
+  assert.deepEqual([t.engine.playing, t.last().state.playingKey], [false, null]);
+  t.handlers.onPlay('DIA_KURT_A_01_01', 1); // goes on where it stopped
+  await t.flush();
+  assert.equal(t.engine.playing, true);
+  assert.equal(t.calls.filter(c => c[0] === 'audio').length, 1);
+  assert.equal(t.calls.filter(c => c[0] === 'onPlay').length, 2);
+  t.handlers.onPlay('DIA_KURT_A_01_01', 1);
+  assert.equal(t.engine.playing, false);
+});
+
+test('a line stops playing when its conversation or the section closes', async () => {
+  const t = setup();
+  await t.select('DIA_KURT_A_01_01');
+  for (const leave of [() => t.select('DIA_KURT_B_01_01'), async () => t.handlers.onVisible(false)]) {
+    t.handlers.onPlay('DIA_KURT_A_01_01', 1);
+    await t.flush();
+    assert.equal(t.engine.playing, true);
+    await leave();
+    assert.equal(t.engine.playing, false);
+  }
+});
+
+test('several voices: the voice of the character who says it here', async () => {
+  const t = setup();
+  await t.select('DIA_KURT_A_01_01');
+  t.handlers.onPlay('SVM_1_YES', 7);
+  await t.flush();
+  t.handlers.onPlay('SVM_1_YES', 8);
+  await t.flush();
+  assert.deepEqual(t.calls.filter(c => c[0] === 'audio'), [['audio', 'SVM_1_YES', 7], ['audio', 'SVM_1_YES', 8]]);
+});
+
+test('a line that can\'t be played says so', async () => {
+  const t = setup();
+  await t.select('DIA_KURT_A_01_01');
+  t.handlers.onPlay('DIA_KURT_A_01_09', 1);
+  await t.flush();
+  assert.match(t.last().state.notice.message, /Couldn't play DIA_KURT_A_01_09: broken/);
+  t.handlers.onPlay('DIA_KURT_A_01_01', 1);
+  await t.flush();
+  assert.equal(t.last().state.notice, null);
+});
+
+test('a failed jump shows "Couldn\'t open this line" with a normal link to the string', async () => {
+  const t = setup();
+  await t.select('DIA_KURT_A_01_01');
+  t.handlers.onLine('id:DIA_KURT_A_01_09');
+  t.fail('https://crowdin.com/editor/x/f1/en-cs#1');
+  t.jumps[0].done('failed');
+  await t.flush();
+  const { notice, openingId } = t.last().state;
+  assert.match(notice.message, /Couldn't open this line/);
+  assert.equal(notice.link.href, 'https://crowdin.com/editor/x/f1/en-cs#1');
+  assert.equal(openingId, null);
+  await t.select('DIA_KURT_A_YES_01_02');
+  assert.equal(t.last().state.notice, null);
+});
+
+test('no index: the notice with its action; then the conversation', async () => {
+  const t = setup({ index: null });
+  t.section.setNotice({ message: 'Set it up', actions: [{ id: 'select-files', label: 'Select files' }] });
+  await t.select('DIA_KURT_A_01_01');
+  assert.deepEqual([t.last().view, t.last().state.notice.message, t.requests()], [null, 'Set it up', []]);
+  t.handlers.onAction('select-files');
+  assert.deepEqual(t.calls, [['action', 'select-files']]);
+  t.section.setNotice(null);
+  t.section.setIndex(fakeIndex());
+  await t.flush();
+  assert.deepEqual([t.last().view.id, t.last().state.notice], ['DIA_KURT_A', null]);
+});
+
+test('a string outside conversations: only a message, no requests', async () => {
+  const t = setup();
+  await t.select('ITEM_NAME');
+  assert.equal(t.last().view.message, 'Not part of a conversation');
+  assert.deepEqual(t.requests(), []);
+});

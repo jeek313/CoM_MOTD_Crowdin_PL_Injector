@@ -2,7 +2,8 @@
 (function (root) {
   'use strict';
   const NS = root.CoMPL;
-  const { util, gameFolder, voiceIndex, audio, polishText, playback, crowdinPage, playerUi, messages, speakers, scriptFile, dialogueIndex, triggerNotes } = NS;
+  const { util, gameFolder, voiceIndex, audio, polishText, playback, crowdinPage, playerUi, messages, speakers, scriptFile, dialogueIndex, triggerNotes,
+    crowdinStrings, lineJump, dialogueUi, dialogue } = NS;
   const doc = root.document;
   const LOG = '[CoM_MOTD_Crowdin_PL_Injector]';
   const LAST_VOICE_KEY = 'CoM_MOTD_PL.lastVoice';
@@ -27,7 +28,6 @@
   let copyQueue = Promise.resolve(); // copy saves and clears, one at a time
   let index = null;          // voice index, once the archives are read
   let speakerMap = null;     // who speaks which line, once the game scripts are read
-  let dialogueIdx = null;    // the conversations, once the game scripts are read
   let folderStatus = null;   // about the game files (shown when there's nothing more specific)
   let lineStatus = null;     // about the current string's audio
   let current = { key: null, stringId: null };
@@ -40,6 +40,46 @@
   let indentSeen = null;     // the English text's indent last passed to the player
 
   const ui = playerUi.createPlayerUi(doc, { onToggle, onSeek, onVoiceStep, onVoicePick, onAction });
+
+  const section = createSection();
+
+  // ---------- the Dialogue section ----------
+
+  /** The section, or null if it can't be made: the player works without it. */
+  function createSection() {
+    try {
+      const polishOnly = polishText.createPolishTextService({ fetchFn, cookieFn: () => doc.cookie, domFallbackFn: () => null });
+      const strings = crowdinStrings.create({ fetchFn, cookieFn: () => doc.cookie, polish: polishOnly });
+      const wait = ms => new Promise(done => root.setTimeout(done, ms));
+      return dialogue.create({
+        createUi: handlers => dialogueUi.create(doc, handlers),
+        createJump: onFail => lineJump.create({ doc, page: crowdinPage, bridge: lineJump.createBridge(doc), strings, wait, onFail }).jump,
+        strings,
+        engine: playback.createPlaybackEngine(),
+        hasRecording: key => !!index && index.resolve(key).length > 0,
+        loadAudio: async (key, voice) => {
+          const found = index ? index.resolve(key) : [];
+          const entry = found.find(e => e.voice === voice) || messages.chooseEntry(found, readLastVoice());
+          return entry ? audio.decodeAudio(await voiceIndex.readEntry(entry)) : null;
+        },
+        onPlay: () => engine.pause(),
+        onAction,
+        frame: fn => root.requestAnimationFrame(fn),
+        wait,
+      });
+    } catch (err) {
+      console.warn(LOG, 'the Dialogue section is not available', err);
+      return null;
+    }
+  }
+
+  /** Whatever goes wrong in the section must not stop the player. */
+  function withSection(fn) {
+    if (!section) return;
+    try { fn(section); } catch (err) { console.warn(LOG, 'the Dialogue section failed', err); }
+  }
+
+  const setDialogue = (read, notice) => withSection(s => { s.setNotice(notice); s.setIndex(read); });
 
   // ---------- status ----------
 
@@ -59,6 +99,7 @@
 
   function promptSetup() {
     setFolderStatus(storageGet(SETUP_LATER_KEY) ? messages.status.setupLater() : setupStatus());
+    setDialogue(null, messages.dialogue.setup());
   }
 
   // ---------- theme ----------
@@ -81,14 +122,15 @@
   /** @returns {Promise<boolean>} true when the voice lines are ready to play (all archives, or some) */
   async function useCandidates(candidates, token = folderGuard.next()) {
     setFolderStatus(messages.status.loading());
+    setDialogue(null, messages.dialogue.loading());
     const evaluation = await gameFolder.evaluateArchives(candidates);
     if (!folderGuard.isCurrent(token)) return false;
     speakerMap = null;
-    dialogueIdx = null;
     partialDlc = evaluation.state === 'dlc-partial';
     if (evaluation.state !== 'ready' && evaluation.state !== 'dlc-partial') {
       index = null;
       setFolderStatus(messages.status.forEvaluation(evaluation));
+      setDialogue(null, messages.dialogue.setup());
       onStringChanged();
       return false;
     }
@@ -105,12 +147,12 @@
   /** Reads the speakers, then the conversations, from the game scripts, in the background (playback doesn't wait). */
   async function loadScripts(candidates, token) {
     const archives = scriptFile.scriptArchives(candidates);
-    if (!archives.length) return;
+    if (!archives.length) { setDialogue(null, messages.dialogue.noScripts()); return; }
     let step = 'speakers';
     try {
       let t0 = Date.now();
       const found = await scriptFile.load(archives);
-      if (!found) return;
+      if (!found) { if (folderGuard.isCurrent(token)) setDialogue(null, messages.dialogue.noScripts()); return; }
       const { script, subtitles } = found;
       const people = await speakers.analyze(script);
       if (!folderGuard.isCurrent(token)) return;
@@ -122,11 +164,12 @@
       t0 = Date.now();
       const read = await dialogueIndex.build(script, people, { notes: triggerNotes, subtitles: await subtitles() });
       if (!folderGuard.isCurrent(token)) return;
-      dialogueIdx = read;
+      setDialogue(read, null);
       const { topics, longestSliceMs } = read.stats;
       console.info(LOG, `dialogue index: ${topics} topics (${Date.now() - t0} ms, longest slice ${Math.round(longestSliceMs)} ms)`);
     } catch (err) {
       console.warn(LOG, `reading the ${step} failed`, err);
+      if (folderGuard.isCurrent(token)) setDialogue(null, messages.dialogue.readFailed());
     }
   }
 
@@ -188,6 +231,7 @@
     const candidates = gameFolder.candidatesFromFiles(files);
     useCandidates(candidates).then(ready => { if (ready) keepCopy(candidates); }).catch(err => {
       console.warn(LOG, 'reading the selected files failed', err);
+      setDialogue(null, messages.dialogue.setup());
       setFolderStatus({ message: `Couldn't read the selected files: ${(err && err.message) || err}`, tone: 'warn', actions: [{ id: 'select-files', label: 'Select files' }] });
     });
   }
@@ -302,13 +346,24 @@
   }
   engine.onChange(() => {
     ui.setPlaying(engine.playing);
+    if (engine.playing) withSection(s => s.pause());
     ui.setTime(engine.position, engine.duration);
     if (engine.playing && !raf) raf = root.requestAnimationFrame(tick);
   });
 
   // ---------- following the editor ----------
 
+  let panelColor = '';
+  function syncSection() {
+    const panel = crowdinPage.findRightPanel(doc);
+    if (!panel) return;
+    section.ui.mount(panel);
+    const color = backgroundOf(panel.panes);
+    if (color !== panelColor) { panelColor = color; section.ui.setTheme(util.isDarkColor(color) ? 'dark' : 'light', color); }
+  }
+
   function sync() {
+    withSection(syncSection);
     const cur = crowdinPage.readCurrentString(doc);
     const anchor = cur && crowdinPage.findAnchor(doc, cur.view);
     if (!anchor) {
@@ -321,6 +376,7 @@
     if (cur.key !== current.key || cur.stringId !== current.stringId) {
       current = { key: cur.key, stringId: cur.stringId };
       onStringChanged();
+      withSection(s => s.setString(current));
     }
     // Crowdin marks glossary terms once its glossary has loaded, often after the string shows.
     const terms = crowdinPage.readSourceTerms(doc);

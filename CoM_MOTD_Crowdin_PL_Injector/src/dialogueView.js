@@ -87,21 +87,21 @@
     if (!conversation || !WITH_ROWS.has(status)) return { id: null, header: null, rows: [], message, needPolish: [] };
 
     const { place, npc, steps } = conversation;
-    const isTopic = place.kind === 'topic';
+    const isTopic = place.kind === 'topic', hasChoices = steps.some(function asks(s) { return s.t === 'choices' || (s.options || []).some(o => o.steps.some(asks)); });
     const nameOf = createNames(steps);
     const rows = [], needPolish = new Set();
 
     const stringOf = links => (links ? resolve(links) : null);
     const isSelected = (string, keys) => (string ? string.id === selectedId || (!!selectedKey && normalize(string.key) === selectedKey)
       : !!selectedKey && keys.some(k => normalize(k) === selectedKey));
-    const isChoiceSelected = links => !!links && isSelected(stringOf(links), links.names);
+    const isChoiceSelected = links => !!links && isSelected(stringOf(links), [...links.names, links.sameAsLine]);
     const texts = string => ({
       id: string ? string.id : null, en: string ? string.en : '', cs: string ? string.cs : '', pl: string ? polish(string.id) : null, status: string ? string.status : null,
     });
 
     /** What a step is that isn't a line or a question, or '' when it goes without saying. */
     function endingText(step) {
-      if (step.t === 'end') return 'Conversation ends';
+      if (step.t === 'end') return isTopic || hasChoices ? 'Conversation ends' : '';
       if (step.t === 'back') return 'Back to the choices above';
       if (step.t !== 'topics' || !isTopic) return '';
       return npc ? `Back to ${nameOf(npc)}'s other topics` : 'Back to the other topics';

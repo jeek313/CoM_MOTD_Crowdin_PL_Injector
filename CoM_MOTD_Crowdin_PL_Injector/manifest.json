@@ -33,6 +33,7 @@
         "src/termMarks.js",
         "src/playerUi.js",
         "src/dialogueUi.js",
+        "src/dialogue.js",
         "src/main.js"
       ],
       "run_at": "document_idle"
