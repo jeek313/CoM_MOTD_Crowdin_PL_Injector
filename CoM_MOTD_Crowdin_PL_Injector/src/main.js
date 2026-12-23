@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const NS = root.CoMPL;
-  const { util, gameFolder, voiceIndex, audio, polishText, playback, crowdinPage, playerUi, messages, speakers } = NS;
+  const { util, gameFolder, voiceIndex, audio, polishText, playback, crowdinPage, playerUi, messages, speakers, scriptFile } = NS;
   const doc = root.document;
   const LOG = '[CoM_MOTD_Crowdin_PL_Injector]';
   const LAST_VOICE_KEY = 'CoM_MOTD_PL.lastVoice';
@@ -102,10 +102,10 @@
 
   /** Reads who speaks which line from the game scripts, in the background (playback doesn't wait). */
   function loadSpeakers(candidates, token) {
-    const archives = speakers.scriptArchives(candidates);
+    const archives = scriptFile.scriptArchives(candidates);
     if (!archives.length) return;
     const t0 = Date.now();
-    speakers.loadSpeakers(archives).then(map => {
+    scriptFile.load(archives).then(found => found && speakers.analyze(found.script)).then(map => {
       if (!map || !folderGuard.isCurrent(token)) return;
       speakerMap = map;
       console.info(LOG, `speakers known for ${map.lines} lines (${Date.now() - t0} ms)`);

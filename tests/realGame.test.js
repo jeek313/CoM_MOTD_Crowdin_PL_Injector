@@ -36,9 +36,11 @@ const scriptsPath = path.join(dataDir, 'KM_ScriptsCS.mod');
 const skipScripts = fs.existsSync(scriptsPath) ? false : 'KM_ScriptsCS.mod not found';
 
 test('real scripts: speakers of known lines', { skip: skipScripts }, async () => {
-  const { loadSpeakers, describe } = require('../CoM_MOTD_Crowdin_PL_Injector/src/speakers.js');
+  const { analyze, describe } = require('../CoM_MOTD_Crowdin_PL_Injector/src/speakers.js');
+  const scriptFile = require('../CoM_MOTD_Crowdin_PL_Injector/src/scriptFile.js');
   const t0 = Date.now();
-  const map = await loadSpeakers([{ name: 'KM_ScriptsCS.mod', blob: await fs.openAsBlob(scriptsPath) }]);
+  const { script } = await scriptFile.load([{ name: 'KM_ScriptsCS.mod', blob: await fs.openAsBlob(scriptsPath) }]);
+  const map = await analyze(script);
   const took = Date.now() - t0;
   assert.ok(took < 6000, `speakers took ${took} ms`);
   assert.ok(map.lines >= 32000, `lines ${map.lines}`);

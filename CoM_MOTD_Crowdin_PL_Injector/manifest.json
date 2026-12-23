@@ -17,6 +17,7 @@
         "src/wav.js",
         "src/audio.js",
         "src/voiceIndex.js",
+        "src/scriptFile.js",
         "src/speakers.js",
         "src/gameFolder.js",
         "src/polishText.js",

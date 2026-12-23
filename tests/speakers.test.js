@@ -2,17 +2,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { buildScenario } = require('./helpers/makeDat.js');
-const { makeVdf } = require('./helpers/makeVdf.js');
+const scriptFile = require('../CoM_MOTD_Crowdin_PL_Injector/src/scriptFile.js');
 const speakers = require('../CoM_MOTD_Crowdin_PL_Injector/src/speakers.js');
 
 const scenarioBytes = () => buildScenario().builder.build();
-const analyzeScenario = () => speakers.analyze(speakers.parseDat(scenarioBytes().buffer, 'windows-1250'));
-
-test('parseDat reads symbols and decodes names from windows-1250', () => {
-  const dat = speakers.parseDat(scenarioBytes().buffer, 'windows-1250');
-  assert.equal(dat.syms[dat.byName.get('PC_HERO')].name, 'PC_HERO');
-  assert.ok(dat.syms.some(s => s.value && s.value[0] === 'Měšťan'));
-});
+const analyzeScenario = () => speakers.analyze(scriptFile.parse(scenarioBytes().buffer, 'windows-1250'));
 
 test('hero lines (spoken by "other") belong to Marvin', async () => {
   const map = await analyzeScenario();
@@ -105,24 +99,11 @@ test('describe shortens long character lists', () => {
   assert.deepEqual(speakers.describe({ name: 'SVM_3_X.WAV', voice: 3 }, map), { text: 'Voice 3: A, B, C, D, E, F +2 more', title: names.join(', ') });
 });
 
-test('scriptArchives picks the KM_Scripts archives, language-specific ones first', () => {
-  const blob = new Blob([]);
-  const found = speakers.scriptArchives(new Map([['km_scripts.mod', blob], ['km_speech1pl.mod', blob], ['km_scriptscs.mod', blob]]));
-  assert.deepEqual(found.map(a => a.name), ['km_scriptscs.mod', 'km_scripts.mod']);
-});
-
-test('encodingFor follows the script language', () => {
-  assert.equal(speakers.encodingFor('km_scriptscs.mod'), 'windows-1250');
-  assert.equal(speakers.encodingFor('KM_ScriptsPL.mod'), 'windows-1250');
-  assert.equal(speakers.encodingFor('km_scriptsru.mod'), 'windows-1251');
-  assert.equal(speakers.encodingFor('km_scriptsen.mod'), 'windows-1252');
-});
-
-test('loadSpeakers finds GOTHIC.DAT in the first archive that has it', async () => {
-  const noDat = new Blob([makeVdf([{ name: 'FIGHT.DAT', data: new Uint8Array([1]) }])]);
-  const withDat = new Blob([makeVdf([{ name: 'GOTHIC.DAT', data: scenarioBytes() }])]);
-  const map = await speakers.loadSpeakers([{ name: 'km_scripts.mod', blob: noDat }, { name: 'km_scriptscs.mod', blob: withDat }]);
-  assert.equal(map.speakerOf('DIA_FREDRIK_ARMOURSALE_03_02.WAV').name, 'Petra');
-  assert.equal(await speakers.loadSpeakers([{ name: 'km_scripts.mod', blob: noDat }]), null);
-  assert.equal(await speakers.loadSpeakers([]), null);
+test('people and voices by symbol', async () => {
+  const script = scriptFile.parse(scenarioBytes().buffer, 'windows-1250');
+  const map = await speakers.analyze(script);
+  assert.deepEqual(map.personAt(script.indexOf('NONE_2_ALBYN')), { name: 'Albyn', instance: 'NONE_2_ALBYN', isHero: false });
+  assert.equal(map.voiceAt(script.indexOf('NONE_2_ALBYN')), 18);
+  assert.equal(map.personAt(script.indexOf('C_NPC')), null);
+  assert.equal(map.voiceAt(-1), null);
 });
