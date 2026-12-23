@@ -29,6 +29,7 @@
       toggler: '#all-languages-toggler',
     },
     searchBar: '#editor_search_bar',
+    rightPanel: { tabs: '#right-panel-tab-list', panes: '#right_panel .tab-content' },
   };
 
   // A glossary term Crowdin marked in the English source (not the copies the player makes of them).
@@ -183,6 +184,12 @@
     return true;
   }
 
+  /** Crowdin's right panel: the list of its tabs (icons) and the box with their panes, or null. */
+  function findRightPanel(doc) {
+    const tabs = doc.querySelector(SELECTORS.rightPanel.tabs), panes = doc.querySelector(SELECTORS.rightPanel.panes);
+    return tabs && panes ? { tabs, panes } : null;
+  }
+
   const stringUrl = ({ id, fileId }) => `${EDITOR}/${fileId}/en-cs#${id}`;
 
   function observeEditor(doc, onChange) {
@@ -200,7 +207,7 @@
 
   const api = {
     SELECTORS, TERM_MARK, detectView, readCurrentString, findAnchor, sourceElement, readSourceTerms,
-    parseLanguageItem, pickPolish, readPolishFromDom, pressRow, firstRowId, openFileId, searchById, stringUrl, observeEditor,
+    parseLanguageItem, pickPolish, readPolishFromDom, pressRow, firstRowId, openFileId, searchById, stringUrl, findRightPanel, observeEditor,
   };
   NS.crowdinPage = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

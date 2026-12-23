@@ -84,7 +84,7 @@
     const { conversation, status, get, resolve, polish, selectedId, toggled, places, questTitle, isLoading = false } = input;
     const selectedKey = normalize(input.selectedKey);
     const message = MESSAGES[status] || null;
-    if (!conversation || !WITH_ROWS.has(status)) return { header: null, rows: [], message, needPolish: [] };
+    if (!conversation || !WITH_ROWS.has(status)) return { id: null, header: null, rows: [], message, needPolish: [] };
 
     const { place, npc, steps } = conversation;
     const isTopic = place.kind === 'topic';
@@ -96,7 +96,7 @@
       : !!selectedKey && keys.some(k => normalize(k) === selectedKey));
     const isChoiceSelected = links => !!links && isSelected(stringOf(links), links.names);
     const texts = string => ({
-      id: string ? string.id : null, en: string ? string.en : '', cs: string ? string.cs : '', pl: (string && polish(string.id)) || null, status: string ? string.status : null,
+      id: string ? string.id : null, en: string ? string.en : '', cs: string ? string.cs : '', pl: string ? polish(string.id) : null, status: string ? string.status : null,
     });
 
     /** What a step is that isn't a line or a question, or '' when it goes without saying. */
@@ -213,7 +213,7 @@
     let topic = null;
     if (conversation.topic) topic = addChoice('topic', conversation.topic, steps, 0, null, null);
     addSteps(steps, 0, 'main', topic && topic.id);
-    return { header: headerOf(), rows, message, needPolish: [...needPolish] };
+    return { id: place.id, header: headerOf(), rows, message, needPolish: [...needPolish] };
 
     function headerOf() {
       const where = places.count > 1 ? { index: places.index, count: places.count } : null;

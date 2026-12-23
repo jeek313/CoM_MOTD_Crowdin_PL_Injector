@@ -1,0 +1,127 @@
+'use strict';
+// A small stand-in for the browser's document: enough to build, find, click and measure what an extension's UI draws.
+// Heights are made up: 20 for an element without children, others as tall as their children, unless `height` or doc.heightOf(element) says so.
+
+class Element {
+  constructor(doc, tag) {
+    Object.assign(this, { ownerDocument: doc, tagName: tag.toUpperCase(), parentNode: null, childNodes: [], attributes: {}, listeners: [], style: {}, scrollTop: 0, height: null, width: null, shadowRoot: null, hidden: false });
+    this.style.setProperty = (name, value) => { this.style[name] = value; };
+    this.dataset = new Proxy({}, {
+      get: (_, k) => this.getAttribute(`data-${String(k).replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}`) ?? undefined,
+      set: (_, k, v) => { this.setAttribute(`data-${k.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}`, v); return true; },
+    });
+    this.classList = {
+      contains: c => this.className.split(/\s+/).includes(c),
+      add: (...cs) => { this.className = [...new Set([...this.className.split(/\s+/).filter(Boolean), ...cs])].join(' '); },
+      remove: (...cs) => { this.className = this.className.split(/\s+/).filter(c => c && !cs.includes(c)).join(' '); },
+      toggle: (c, on = !this.classList.contains(c)) => { this.classList[on ? 'add' : 'remove'](c); return on; },
+    };
+  }
+  get className() { return this.attributes.class || ''; }
+  set className(v) { this.attributes.class = String(v); }
+  get id() { return this.attributes.id || ''; }
+  set id(v) { this.attributes.id = String(v); }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return name in this.attributes ? this.attributes[name] : null; }
+  removeAttribute(name) { delete this.attributes[name]; }
+  hasAttribute(name) { return name in this.attributes; }
+
+  get children() { return this.childNodes.filter(n => n instanceof Element); }
+  get firstChild() { return this.childNodes[0] || null; }
+  get parentElement() { return this.parentNode instanceof Element ? this.parentNode : null; }
+  get isConnected() { let n = this; while (n.parentNode || n.host) n = n.parentNode || n.host; return n === this.ownerDocument.documentElement; }
+  insertBefore(node, before) {
+    node.remove();
+    const at = before ? this.childNodes.indexOf(before) : this.childNodes.length;
+    if (at < 0) throw new Error('insertBefore: not a child');
+    this.childNodes.splice(at, 0, node);
+    node.parentNode = this;
+    return node;
+  }
+  append(...nodes) { for (const n of nodes) this.insertBefore(typeof n === 'string' ? this.ownerDocument.createTextNode(n) : n, null); }
+  before(node) { this.parentNode.insertBefore(node, this); }
+  remove() { if (!this.parentNode) return; this.parentNode.childNodes = this.parentNode.childNodes.filter(n => n !== this); this.parentNode = null; }
+  replaceChildren(...nodes) { for (const n of [...this.childNodes]) n.remove(); this.append(...nodes); }
+  get textContent() { return this.childNodes.map(n => n.textContent).join(''); }
+  set textContent(v) { this.replaceChildren(); if (v !== '') this.append(this.ownerDocument.createTextNode(String(v))); }
+  attachShadow() { this.shadowRoot = new Element(this.ownerDocument, '#shadow'); this.shadowRoot.host = this; return this.shadowRoot; }
+
+  /** `selector`: parts of #id, .class, tag and [attribute="value"], with spaces and commas. */
+  matches(selector) {
+    return selector.split(',').some(one => {
+      const parts = one.trim().match(/(\[[^\]]*\]|[^\s[])+/g), own = parts.pop();
+      const fits = (el, part) => part.match(/[#.]?[\w-]+|\[[^\]]+\]/g).every(p => {
+        if (p[0] === '#') return el.id === p.slice(1);
+        if (p[0] === '.') return el.classList.contains(p.slice(1));
+        if (p[0] === '[') { const [, name, , value] = /^\[([\w-]+)(="([^"]*)")?\]$/.exec(p); return value === undefined ? el.hasAttribute(name) : el.getAttribute(name) === value; }
+        return el.tagName === p.toUpperCase();
+      });
+      if (!fits(this, own)) return false;
+      let el = this.parentElement;
+      for (const part of parts.reverse()) { while (el && !fits(el, part)) el = el.parentElement; if (!el) return false; el = el.parentElement; }
+      return true;
+    });
+  }
+  closest(selector) { for (let el = this; el; el = el.parentElement) if (el.matches(selector)) return el; return null; }
+  querySelectorAll(selector) { return this.children.flatMap(c => [...(c.matches(selector) ? [c] : []), ...c.querySelectorAll(selector)]); }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+
+  addEventListener(type, fn, capture = false) { this.listeners.push({ type, fn, capture: !!(capture && capture.capture !== undefined ? capture.capture : capture) }); }
+  removeEventListener(type, fn) { this.listeners = this.listeners.filter(l => l.type !== type || l.fn !== fn); }
+  /** Sends an event through capture and bubbling, across shadow roots. @returns {object} the event */
+  dispatch(type, init = {}) {
+    const path = [];
+    for (let n = this; n; n = n.parentNode || n.host) path.push(n);
+    let isStopped = false;
+    const event = { type, target: this, button: 0, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { isStopped = true; }, composedPath: () => path, ...init };
+    const run = (el, capture) => { if (!isStopped) for (const l of [...el.listeners]) if (l.type === type && l.capture === capture) l.fn.call(el, event); };
+    for (const el of [...path].reverse()) run(el, true);
+    for (const el of path) run(el, false);
+    return event;
+  }
+  click() { if (!this.disabled) this.dispatch('click'); }
+
+  get isShown() { for (let n = this; n; n = n.parentNode || n.host) if (n.hidden || (n.classList.contains('tab-pane') && !n.classList.contains('active'))) return false; return true; }
+  get offsetHeight() { return !this.isShown ? 0 : this.height ?? this.ownerDocument.heightOf(this) ?? (this.children.length ? this.children.reduce((sum, c) => sum + c.offsetHeight, 0) : 20); }
+  get offsetWidth() { if (!this.isShown) return 0; for (let n = this; n; n = n.parentNode || n.host) if (n.width !== null) return n.width; return 500; }
+  get clientHeight() { return this.offsetHeight; }
+  get offsetTop() { let top = 0; for (const c of this.parentNode.children) { if (c === this) break; top += c.offsetHeight; } return top; }
+}
+
+function fakeDom() {
+  const observers = { resize: [], intersection: [] };
+  class ResizeObserver { constructor(fn) { this.fn = fn; observers.resize.push(this); } observe() {} disconnect() {} }
+  class IntersectionObserver {
+    constructor(fn) { this.fn = fn; this.targets = new Set(); observers.intersection.push(this); }
+    observe(el) { this.targets.add(el); }
+    unobserve(el) { this.targets.delete(el); }
+    disconnect() { this.targets.clear(); }
+  }
+  const stored = new Map();
+  const timers = [];
+  const doc = {
+    createElement: tag => new Element(doc, tag),
+    createElementNS: (ns, tag) => new Element(doc, tag),
+    createTextNode: text => ({ textContent: String(text), parentNode: null, remove() { if (this.parentNode) { this.parentNode.childNodes = this.parentNode.childNodes.filter(n => n !== this); this.parentNode = null; } } }),
+    querySelector: s => doc.documentElement.querySelector(s),
+    querySelectorAll: s => doc.documentElement.querySelectorAll(s),
+    getElementById: id => doc.documentElement.querySelector(`#${id}`),
+    addEventListener: (...args) => doc.documentElement.addEventListener(...args),
+    defaultView: {
+      ResizeObserver, IntersectionObserver, setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
+      localStorage: { getItem: k => (stored.has(k) ? stored.get(k) : null), setItem: (k, v) => stored.set(k, String(v)), removeItem: k => stored.delete(k) },
+    },
+  };
+  doc.documentElement = new Element(doc, 'html');
+  doc.body = new Element(doc, 'body');
+  doc.documentElement.append(doc.body);
+  // For tests only:
+  doc.heightOf = () => null;
+  doc.resized = () => observers.resize.forEach(o => o.fn([], o));
+  /** Scrolls elements into view, as far as an IntersectionObserver is concerned. */
+  doc.appear = test => { for (const o of observers.intersection) { const seen = [...o.targets].filter(test); if (seen.length) o.fn(seen.map(target => ({ target, isIntersecting: true })), o); } };
+  doc.runTimers = () => { while (timers.length) timers.shift()(); };
+  return doc;
+}
+
+module.exports = { fakeDom };

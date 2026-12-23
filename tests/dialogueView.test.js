@@ -242,7 +242,7 @@ test('messages per status', () => {
   assert.deepEqual(of('missing'), ['Not in your game\'s scripts', false]);
   assert.deepEqual(of('other'), ['Not part of a conversation', false]);
   const none = two({ status: 'other', conversation: null });
-  assert.deepEqual(none, { header: null, rows: [], message: 'Not part of a conversation', needPolish: [] });
+  assert.deepEqual(none, { id: null, header: null, rows: [], message: 'Not part of a conversation', needPolish: [] });
 });
 
 test('an unlinked choice shows the game\'s text', () => {

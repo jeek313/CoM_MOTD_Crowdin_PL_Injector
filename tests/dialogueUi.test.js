@@ -1,0 +1,340 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const dialogueUi = require('../CoM_MOTD_Crowdin_PL_Injector/src/dialogueUi.js');
+const crowdinPage = require('../CoM_MOTD_Crowdin_PL_Injector/src/crowdinPage.js');
+const { fakeDom } = require('./helpers/fakeDom.js');
+
+const line = (n, more = {}) => ({
+  kind: 'line', rowId: `main/${n}`, key: `K_${n}`, id: String(n), who: 'Kurt', en: `en ${n}`, cs: `cs ${n}`, pl: `pl ${n}`, status: 'approved', indent: 0, selected: false, chip: null, note: null, voice: 7, loading: false, ...more,
+});
+const choice = (n, more = {}) => ({
+  kind: 'choice', rowId: `m0.${n}`, optionId: `m0.${n}`, id: `c${n}`, en: `en c${n}`, cs: `cs c${n}`, pl: `pl c${n}`, status: 'approved', indent: 0, selected: false, open: false, summary: '+2 lines', warning: null, gameText: null, ...more,
+});
+const group = (more = {}) => ({ kind: 'group', rowId: 'm0', id: 'm0', text: 'Marvin can answer', allOpen: false, optionIds: ['m0.0', 'm0.1'], indent: 0, ...more });
+const label = (text, more = {}) => ({ kind: 'label', rowId: `label ${text}`, text, indent: 0, ...more });
+const viewOf = (rows, more = {}) => ({ id: 'TOPIC', header: { title: 'Kurt', detail: 'Topic “Ano”', place: null }, rows, message: null, needPolish: [], ...more });
+
+/** Crowdin's right panel: two tabs of its own, "File context" open. */
+function crowdinPanel(doc) {
+  doc.body.replaceChildren();
+  const make = (tag, cls, id) => { const el = doc.createElement(tag); if (cls) el.className = cls; if (id) el.id = id; return el; };
+  const panel = make('div', '', 'right_panel'), panes = make('div', 'tab-content'), tabs = make('ul', '', 'right-panel-tab-list');
+  for (const [name, isActive] of [['terms_tab', false], ['file_context_tab', true]]) {
+    const li = make('li', isActive ? 'active' : ''), a = make('a');
+    a.setAttribute('data-toggle', 'tab');
+    a.setAttribute('href', `#${name}`);
+    li.append(a);
+    tabs.append(li);
+    panes.append(make('div', isActive ? 'tab-pane active' : 'tab-pane', name));
+  }
+  tabs.append(make('li', 'add-app-btn'));
+  panel.append(panes, tabs);
+  doc.body.append(panel);
+  return crowdinPage.findRightPanel(doc);
+}
+
+function setup({ doc = fakeDom(), isOpen = true } = {}) {
+  doc.heightOf = el => (/^(row|lab)\b/.test(el.className) ? 20 : null);
+  const calls = [];
+  const handlers = Object.fromEntries(['onLine', 'onPlay', 'onToggle', 'onToggleAll', 'onPlace', 'onVisible', 'onRowsShown', 'onAction'].map(name => [name, (...args) => calls.push([name, ...args])]));
+  const ui = dialogueUi.create(doc, handlers);
+  const panel = crowdinPanel(doc);
+  ui.mount(panel);
+  doc.runTimers();
+  const tab = () => doc.querySelector(`#${dialogueUi.PANE_ID}-tab`), pane = () => doc.querySelector(`#${dialogueUi.PANE_ID}`);
+  const open = () => { tab().querySelector('a').click(); doc.runTimers(); };
+  if (isOpen) { open(); calls.length = 0; }
+  const root = () => pane().children[0].shadowRoot;
+  const rowOf = id => root().querySelectorAll('.row').concat(root().querySelectorAll('.lab')).find(r => r.dataset.row === id);
+  const press = (...labels) => { for (const l of labels) root().querySelector(`[aria-label="${l}"]`).click(); };
+  return { doc, ui, calls, panel, tab, pane, open, root, rowOf, press, q: s => root().querySelector(s), all: s => root().querySelectorAll(s) };
+}
+
+test('findRightPanel: both parts, or nothing', () => {
+  const doc = fakeDom();
+  assert.equal(crowdinPage.findRightPanel(doc), null);
+  const { tabs, panes } = crowdinPanel(doc);
+  assert.deepEqual([tabs.id, panes.className], ['right-panel-tab-list', 'tab-content']);
+});
+
+test('text is shown literally', () => {
+  const { ui, rowOf } = setup();
+  const nasty = '<b>&amp;\n <img src=x onerror=alert(1)>';
+  ui.render(viewOf([line(1, { en: nasty, cs: '<skřetí zvuky>' })]), {});
+  const en = rowOf('main/1').querySelector('[lang="en"]');
+  assert.equal(en.textContent, nasty);
+  assert.equal(en.children.length, 0);
+  assert.equal(rowOf('main/1').querySelector('[lang="cs"]').textContent, '<skřetí zvuky>');
+});
+
+test('mount twice, or after Crowdin rebuilt its tabs: one icon and one pane', () => {
+  const { doc, ui, panel } = setup();
+  const count = () => [doc.querySelectorAll(`#${dialogueUi.PANE_ID}-tab`).length, doc.querySelectorAll(`#${dialogueUi.PANE_ID}`).length];
+  ui.mount(panel);
+  assert.deepEqual(count(), [1, 1]);
+  ui.mount(crowdinPanel(doc));
+  assert.deepEqual(count(), [1, 1]);
+  dialogueUi.create(doc, {}).mount(crowdinPage.findRightPanel(doc)); // the extension was reloaded
+  assert.deepEqual(count(), [1, 1]);
+});
+
+test('the icon sits before Crowdin\'s "add" button', () => {
+  const { panel, tab } = setup();
+  assert.equal(panel.tabs.children.at(-2), tab());
+});
+
+test('unmount takes both away', () => {
+  const { doc, ui, calls } = setup();
+  ui.unmount();
+  assert.equal(doc.querySelector(`#${dialogueUi.PANE_ID}`), null);
+  assert.equal(doc.querySelector(`#${dialogueUi.PANE_ID}-tab`), null);
+  assert.deepEqual(calls, [['onVisible', false]]);
+});
+
+test('opening another Crowdin tab hides our pane; opening ours hides theirs', () => {
+  const { doc, ui, panel, calls, tab, pane, open } = setup({ isOpen: false });
+  const isActive = el => el.classList.contains('active');
+  const theirs = doc.querySelector('#file_context_tab'), theirTab = panel.tabs.children[1];
+  assert.equal(ui.visible, false);
+  open();
+  assert.deepEqual([isActive(tab()), isActive(pane()), isActive(theirTab), isActive(theirs)], [true, true, false, false]);
+  assert.equal(ui.visible, true);
+  panel.tabs.children[0].querySelector('a').click();
+  assert.deepEqual([isActive(tab()), isActive(pane()), ui.visible], [false, false, false]);
+  assert.deepEqual(calls, [['onVisible', true], ['onVisible', false]]);
+});
+
+test('a tab that Crowdin opens by itself closes ours at the next look', () => {
+  const { ui, panel, pane } = setup();
+  panel.tabs.children[0].classList.add('active');
+  ui.mount(panel);
+  assert.equal(pane().classList.contains('active'), false);
+  assert.equal(ui.visible, false);
+});
+
+test('the section is open again after a page reload, if it was open', () => {
+  const { doc, panel, ui } = setup();
+  assert.equal(setup({ doc, isOpen: false }).ui.visible, true);
+  ui.unmount();
+  const again = setup({ doc, isOpen: false });
+  again.panel.tabs.children[0].querySelector('a').click();
+  assert.equal(setup({ doc, isOpen: false }).ui.visible, false);
+  assert.ok(panel);
+});
+
+test('a closed right panel counts as not visible', () => {
+  const { doc, ui, calls } = setup();
+  doc.querySelector('#right_panel').hidden = true;
+  doc.resized();
+  assert.equal(ui.visible, false);
+  assert.deepEqual(calls, [['onVisible', false]]);
+});
+
+test('the last language cannot be turned off', () => {
+  const { ui, press, rowOf } = setup();
+  ui.render(viewOf([line(1)]), {});
+  const shown = () => ['en', 'cs', 'pl'].filter(l => rowOf('main/1').querySelector(`[lang="${l}"]`));
+  assert.deepEqual(shown(), ['en', 'cs', 'pl']);
+  press('English', 'Polish');
+  assert.deepEqual(shown(), ['cs']);
+  press('Czech');
+  assert.deepEqual(shown(), ['cs']);
+  press('English');
+  assert.deepEqual(shown(), ['en', 'cs']);
+});
+
+test('layout and languages survive a new create()', () => {
+  const { doc, press } = setup();
+  press('Stacked', 'Polish');
+  const { root } = setup({ doc });
+  const pressed = l => root().querySelector(`[aria-label="${l}"]`).getAttribute('aria-pressed');
+  assert.deepEqual(['Columns', 'Stacked', 'Auto', 'English', 'Czech', 'Polish'].map(pressed), ['false', 'true', 'false', 'true', 'true', 'false']);
+});
+
+test('settings that make no sense are ignored', () => {
+  const doc = fakeDom();
+  doc.defaultView.localStorage.setItem(dialogueUi.SETTINGS_KEY, '{"layout":"grid","langs":{"en":false,"cs":false,"pl":false}}');
+  const { root } = setup({ doc });
+  assert.equal(root().querySelector('[aria-label="Auto"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(root().querySelector('[aria-label="English"]').getAttribute('aria-pressed'), 'true');
+  doc.defaultView.localStorage.setItem(dialogueUi.SETTINGS_KEY, 'not json');
+  assert.doesNotThrow(() => setup({ doc }));
+});
+
+test('Auto: columns from 440 px, stacked below', () => {
+  const { doc, ui, pane, press, q } = setup();
+  ui.render(viewOf([line(1)]), {});
+  const isColumns = width => { pane().width = width; doc.resized(); return q('.section').classList.contains('cols'); };
+  assert.deepEqual([isColumns(440), isColumns(439)], [true, false]);
+  press('Columns');
+  assert.equal(isColumns(300), true);
+  press('Stacked');
+  assert.equal(isColumns(900), false);
+});
+
+test('one language needs no columns', () => {
+  const { ui, press, q } = setup();
+  ui.render(viewOf([line(1)]), {});
+  press('Columns', 'English', 'Polish');
+  assert.equal(q('.section').classList.contains('cols'), false);
+});
+
+test('mousedown on any control is prevented, and Crowdin doesn\'t see our clicks', () => {
+  const { doc, ui, all, tab } = setup();
+  ui.render(viewOf([line(1), group(), choice(0)], { header: { title: 'Kurt', detail: '', place: { index: 0, count: 3 } } }), { notice: { message: 'x', actions: [{ id: 'retry', label: 'Try again' }] } });
+  const seen = [];
+  for (const type of ['mousedown', 'click']) doc.body.addEventListener(type, e => seen.push(e.type));
+  const buttons = all('button');
+  assert.ok(buttons.length >= 13);
+  for (const b of buttons) { assert.equal(b.dispatch('mousedown').defaultPrevented, true, b.getAttribute('aria-label') || b.textContent); assert.equal(b.tabIndex, -1); }
+  buttons[0].click();
+  assert.deepEqual(seen, []);
+  assert.equal(tab().querySelector('a').dispatch('mousedown').defaultPrevented, true);
+});
+
+test('a click on a row calls onLine; on a dimmed choice it does not', () => {
+  const { ui, rowOf, calls } = setup();
+  ui.render(viewOf([line(1), choice(0), choice(1, { id: null, gameText: 'Text ve hře', en: '', cs: '', pl: null, status: null }), line(2, { id: null, en: '', cs: '', pl: null, status: null })]), {});
+  for (const id of ['main/1', 'm0.0', 'm0.1', 'main/2']) rowOf(id).querySelector('.go').click();
+  assert.deepEqual(calls.filter(c => c[0] === 'onLine'), [['onLine', '1'], ['onLine', 'c0']]);
+  assert.ok(rowOf('m0.1').classList.contains('dim'));
+  assert.match(rowOf('m0.1').textContent, /Text ve hře/);
+  assert.match(rowOf('main/2').textContent, /K_2.*Not found in Crowdin/);
+});
+
+test('a line: speaker, chip, note, approval mark', () => {
+  const { ui, rowOf } = setup();
+  ui.render(viewOf([line(1, { chip: 'Same as choice string', note: 'Marvin uses a bed' }), line(2, { status: 'translated' }), line(3, { status: 'untranslated', cs: '' }), line(4, { who: '' })]), {});
+  assert.match(rowOf('main/1').textContent, /Marvin uses a bed.*Kurt:.*en 1.*Same as choice string/);
+  assert.deepEqual([1, 2, 3].map(n => rowOf(`main/${n}`).querySelector('.ok').getAttribute('aria-label')), ['Approved', 'Translated, not approved', 'Not translated']);
+  assert.match(rowOf('main/3').textContent, /Not translated/);
+  assert.doesNotMatch(rowOf('main/4').textContent, /:/);
+});
+
+test('a choice: chip, arrow, size, warning', () => {
+  const { ui, rowOf, calls } = setup();
+  ui.render(viewOf([choice(0, { summary: '+4 lines, 4 not approved', warning: 'Czech wording differs from the spoken line' }), choice(1, { open: null, summary: null })]), {});
+  assert.match(rowOf('m0.0').textContent, /Choice.*en c0.*\+4 lines, 4 not approved.*Czech wording differs/);
+  const arrow = rowOf('m0.0').querySelector('.tw');
+  assert.equal(arrow.getAttribute('aria-expanded'), 'false');
+  arrow.click();
+  assert.deepEqual(calls, [['onToggle', 'm0.0']]);
+  assert.equal(rowOf('m0.1').querySelector('.tw'), null);
+});
+
+test('a group: expand all, collapse all, or neither', () => {
+  const { ui, rowOf, calls } = setup();
+  ui.render(viewOf([group()]), {});
+  assert.equal(rowOf('m0').querySelector('button').textContent, 'Expand all');
+  rowOf('m0').querySelector('button').click();
+  ui.render(viewOf([group({ allOpen: true })]), {});
+  rowOf('m0').querySelector('button').click();
+  assert.deepEqual(calls, [['onToggleAll', 'm0', true], ['onToggleAll', 'm0', false]]);
+  ui.render(viewOf([group({ optionIds: [] })]), {});
+  assert.equal(rowOf('m0').querySelector('button'), null);
+});
+
+test('the header, its message, and the place switcher', () => {
+  const { ui, q, press, calls } = setup();
+  ui.render(viewOf([line(1)], { header: { title: 'Marvin', detail: 'SCENE', place: { index: 1, count: 16 } }, message: 'Seemingly unused in-game' }), {});
+  assert.match(q('.about').textContent, /Seemingly unused in-game.*Marvin.*SCENE.*Place 2 of 16/);
+  press('Previous place', 'Next place');
+  assert.deepEqual(calls, [['onPlace', -1], ['onPlace', 1]]);
+  ui.render({ id: null, header: null, rows: [], message: 'Not part of a conversation', needPolish: [] }, {});
+  assert.equal(q('.about').textContent, 'Not part of a conversation');
+});
+
+test('a notice with an action and a link; no view at all', () => {
+  const { ui, q, calls } = setup();
+  ui.render(null, { notice: { message: 'Couldn\'t open **this** line', actions: [{ id: 'retry', label: 'Try again' }], link: { href: 'https://crowdin.com/x#1', label: 'Open it' } } });
+  assert.match(q('.notice').textContent, /Couldn't open this line/);
+  q('.notice').querySelector('button').click();
+  assert.deepEqual(calls, [['onAction', 'retry']]);
+  assert.equal(q('.notice').querySelector('a').href, 'https://crowdin.com/x#1');
+  ui.render(viewOf([line(1)]), {});
+  assert.equal(q('.notice').hidden, true);
+});
+
+test('playing: the button, the pause sign and the progress', () => {
+  const { ui, rowOf, calls } = setup();
+  const show = more => ui.render(viewOf([line(1), line(2), line(3)]), { canPlay: key => key !== 'K_3', ...more });
+  show();
+  const button = n => rowOf(`main/${n}`).querySelector('.p');
+  button(1).click();
+  assert.deepEqual(calls, [['onPlay', 'K_1', 7]]);
+  assert.equal(button(3).disabled, true);
+  assert.equal(button(3).title, 'No recording');
+  show({ playingKey: 'K_2' });
+  assert.deepEqual([1, 2].map(n => button(n).getAttribute('aria-label')), ['Play the Polish recording', 'Pause']);
+  ui.setProgress(0.5);
+  assert.equal(rowOf('main/2').querySelector('.prog').style.transform, 'scaleX(0.5)');
+  assert.notEqual(rowOf('main/1').querySelector('.prog').style.transform, 'scaleX(0.5)');
+});
+
+test('Polish is asked for rows that come into view, once, and only while it is shown', () => {
+  const { doc, ui, rowOf, press, calls } = setup();
+  const rows = [line(1, { pl: undefined }), line(2, { pl: undefined }), line(3), line(4, { id: null, pl: null }), choice(0, { pl: undefined })];
+  ui.render(viewOf(rows), {});
+  const appear = (...ids) => doc.appear(el => ids.includes(el.dataset.row));
+  appear('main/1', 'main/3', 'main/4', 'm0.0');
+  appear('main/1');
+  assert.deepEqual(calls, [['onRowsShown', ['1', 'c0']]]);
+  assert.equal(rowOf('main/1').querySelector('[lang="pl"]').textContent, '…');
+  press('Polish');
+  calls.length = 0;
+  appear('main/2');
+  assert.deepEqual(calls, []);
+  press('Polish');
+  appear('main/2');
+  assert.deepEqual(calls, [['onRowsShown', ['2']]]);
+});
+
+test('a redraw keeps the clicked row where it was', () => {
+  const { ui, q, rowOf } = setup();
+  const rows = more => [line(1), choice(0, { open: more }), ...(more ? [line(20, { indent: 1 }), line(21, { indent: 1 })] : []), choice(1), line(2), line(3), line(4), line(5)];
+  const list = q('.conv');
+  list.height = 60;
+  ui.render(viewOf(rows(true)), {});
+  list.scrollTop = 40;
+  const at = () => rowOf('m0.1').offsetTop - list.scrollTop;
+  rowOf('m0.1').querySelector('.go').click();
+  const before = [at(), list.scrollTop];
+  ui.render(viewOf(rows(false)), {}); // the branch above it closed
+  assert.equal(at(), before[0]);
+  assert.notEqual(list.scrollTop, before[1]);
+});
+
+test('a new conversation shows its selected row; one already in view stays where it is', () => {
+  const { ui, q, rowOf } = setup();
+  const rows = selected => Array.from({ length: 30 }, (_, i) => line(i, { selected: i === selected }));
+  const list = q('.conv');
+  list.height = 200;
+  const isInView = n => { const top = rowOf(`main/${n}`).offsetTop - list.scrollTop; return top >= 0 && top < 200; };
+  ui.render(viewOf(rows(20)), {});
+  assert.ok(isInView(20));
+  const top = list.scrollTop;
+  ui.render(viewOf(rows(21)), {});
+  assert.equal(list.scrollTop, top);
+  ui.render(viewOf(rows(2)), {});
+  assert.ok(isInView(2));
+  ui.render(viewOf(rows(1), { id: 'OTHER' }), {});
+  assert.ok(isInView(1));
+});
+
+test('rows that did not change are not drawn again', () => {
+  const { ui, rowOf } = setup();
+  ui.render(viewOf([line(1), line(2)]), {});
+  const [first, second] = [rowOf('main/1'), rowOf('main/2')];
+  ui.render(viewOf([line(1), label('or'), line(2, { cs: 'nové' })]), {});
+  assert.equal(rowOf('main/1'), first);
+  assert.notEqual(rowOf('main/2'), second);
+  assert.equal(first.parentNode.children.length, 3);
+});
+
+test('themes', () => {
+  const { ui, pane } = setup();
+  ui.setTheme('dark', 'rgb(44, 49, 57)');
+  assert.equal(pane().children[0].getAttribute('data-theme'), 'dark');
+  assert.equal(pane().children[0].style['--panel'], 'rgb(44, 49, 57)');
+});
