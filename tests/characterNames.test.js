@@ -7,14 +7,14 @@ const person = (name, nameKey, instance = name) => ({ name, instance, isHero: fa
 const KURT = person('Kurt', 'NPCNAME_KURT'), WOLF = person('Horlivý vlk', 'NAME_WOLFSON'), TEST = person('Agresywny Marvin', null);
 
 function setup({ polish = { 1: 'Kurt', 2: 'Gorliwy Wilczy Syn' }, table = { NPCNAME_KURT: ['1', 'Kurt', 'Kurt'], NAME_WOLFSON: ['2', 'Eager Wolf Son', 'Horlivý Vlčí syn'] } } = {}) {
-  const calls = [], known = new Set();
-  let failure = null;
+  const calls = [], known = new Set(), clock = { now: 0 };
+  let failure = null, polishFailure = null;
   const strings = {
     load: async keys => { calls.push(['load', ...keys]); if (failure) throw failure; keys.forEach(k => known.add(k)); },
     get: key => (known.has(key) && table[key] ? { id: table[key][0], en: table[key][1], cs: table[key][2] } : null),
-    polishOf: async id => { calls.push(['polish', id]); return polish[id] ?? null; },
+    polishOf: async id => { calls.push(['polish', id]); if (polishFailure) throw polishFailure; return polish[id] ?? null; },
   };
-  return { names: characterNames.create({ strings }), calls, fail: err => { failure = err; }, loads: () => calls.filter(c => c[0] === 'load').length };
+  return { names: characterNames.create({ strings, now: () => clock.now }), clock, calls, fail: err => { failure = err; }, failPolish: err => { polishFailure = err; }, loads: () => calls.filter(c => c[0] === 'load').length };
 }
 const everywhere = name => ({ en: name, cs: name, pl: name });
 
@@ -34,7 +34,7 @@ test('English, current Czech and Polish from Crowdin', async () => {
   assert.deepEqual(t.names.of(WOLF), { en: 'Eager Wolf Son', cs: 'Horlivý Vlčí syn', pl: 'Gorliwy Wilczy Syn' });
 });
 
-test('a name is asked for once, also for two people who share it; a failure is asked for again', async () => {
+test('a name is asked for once, also for two people who share it; after a failure again, but not within a minute', async () => {
   const t = setup(), twin = person('Kurt', 'NPCNAME_KURT', 'KURT_2');
   assert.deepEqual(await Promise.all([t.names.load([KURT, twin]), t.names.load([KURT])]), [true, true]);
   assert.equal(t.loads(), 1);
@@ -43,8 +43,31 @@ test('a name is asked for once, also for two people who share it; a failure is a
   t.fail(new Error('500'));
   assert.equal(await t.names.load([WOLF]), false);
   t.fail(null);
+  t.clock.now = 59_000;
+  assert.equal(await t.names.load([WOLF]), false);
+  assert.equal(t.loads(), 2);
+  t.clock.now = 60_000;
   assert.equal(await t.names.load([WOLF]), true);
   assert.equal(t.loads(), 3);
+});
+
+test('no request was sent because of a pause: the name is asked for as soon as the pause is over', async () => {
+  const t = setup();
+  t.fail(Object.assign(new Error('paused'), { code: 'paused' }));
+  assert.equal(await t.names.load([WOLF]), false);
+  t.fail(null);
+  assert.equal(await t.names.load([WOLF]), true);
+});
+
+test('only the Polish name fails: the others show, and it is asked for again later', async () => {
+  const t = setup();
+  t.failPolish(new Error('500'));
+  assert.equal(await t.names.load([WOLF]), true);
+  assert.deepEqual(t.names.of(WOLF), { en: 'Eager Wolf Son', cs: 'Horlivý Vlčí syn', pl: 'Horlivý vlk' });
+  t.failPolish(null);
+  t.clock.now = 60_000;
+  assert.equal(await t.names.load([WOLF]), true);
+  assert.equal(t.names.of(WOLF).pl, 'Gorliwy Wilczy Syn');
 });
 
 test('an untranslated or missing Polish name falls back to the game\'s', async () => {

@@ -25,6 +25,7 @@
         "src/conditionText.js",
         "src/dialogueIndex.js",
         "src/gameFolder.js",
+        "src/crowdinRequests.js",
         "src/polishText.js",
         "src/crowdinStrings.js",
         "src/characterNames.js",

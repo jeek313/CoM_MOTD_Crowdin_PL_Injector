@@ -4,21 +4,37 @@
   'use strict';
   const NS = (root.CoMPL = root.CoMPL || {});
 
-  /** @param {{strings: {load: Function, get: Function, polishOf: Function}}} deps  strings: from crowdinStrings */
-  function create({ strings }) {
+  const AGAIN_AFTER_MS = 60 * 1000; // after a failure
+
+  /** @param {{strings: {load: Function, get: Function, polishOf: Function}, now?: () => number}} deps  strings: from crowdinStrings */
+  function create({ strings, now = Date.now }) {
     const known = new Map();   // name's key -> {en, cs, pl}, '' where Crowdin has nothing
     const loading = new Map(); // name's key -> promise of whether it is a name we didn't have
 
+    const asked = new Set();     // names' keys that need no more requests
+    const failedAt = new Map();  // name's key -> when
+
     async function loadOne(key) {
-      await strings.load([key]);
-      const string = strings.get(key);
-      known.set(key, string ? { en: string.en, cs: string.cs, pl: (await strings.polishOf(string.id)) || '' } : null);
-      return !!string;
+      let isNew = false;
+      try {
+        await strings.load([key]);
+        const string = strings.get(key);
+        if (string) {
+          const name = { en: string.en, cs: string.cs, pl: '' };
+          known.set(key, name);
+          isNew = true;
+          name.pl = (await strings.polishOf(string.id)) || '';
+        }
+        asked.add(key);
+      } catch (err) {
+        if (err.code !== 'paused') failedAt.set(key, now()); // in a pause nothing is sent, so asking costs nothing
+      }
+      return isNew;
     }
 
     function ask(key) {
-      if (known.has(key)) return false;
-      if (!loading.has(key)) loading.set(key, loadOne(key).catch(() => false).finally(() => loading.delete(key))); // failed: asked again next time
+      if (asked.has(key) || now() - failedAt.get(key) < AGAIN_AFTER_MS) return false;
+      if (!loading.has(key)) loading.set(key, loadOne(key).finally(() => loading.delete(key)));
       return loading.get(key);
     }
 

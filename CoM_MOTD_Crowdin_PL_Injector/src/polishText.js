@@ -25,38 +25,38 @@
   }
 
   /**
-   * @param {{fetchFn: Function, cookieFn: () => string, domFallbackFn: () => (string|null)}} deps
+   * One for the whole page: each text is asked for once.
+   * @param {{fetchFn: Function, cookieFn: () => string}} deps  fetchFn: from crowdinRequests
    */
-  function createPolishTextService({ fetchFn, cookieFn, domFallbackFn }) {
-    const cache = new Map();
+  function createPolishTextService({ fetchFn, cookieFn }) {
+    const texts = new Map(); // string's ID -> promise
 
-    async function fromApi(stringId) {
-      try {
-        const headers = { 'X-Requested-With': 'XMLHttpRequest' };
-        const token = readCsrfToken(cookieFn());
-        if (token) headers['X-Csrf-Token'] = token;
-        const res = await fetchFn(buildPolishUrl(stringId), { method: 'GET', credentials: 'same-origin', headers });
-        if (!res || !res.ok) return null;
-        return extractPolish(await res.json());
-      } catch (_) {
-        return null;
-      }
+    async function request(stringId, isUrgent) {
+      const headers = { 'X-Requested-With': 'XMLHttpRequest' };
+      const token = readCsrfToken(cookieFn());
+      if (token) headers['X-Csrf-Token'] = token;
+      const res = await fetchFn(buildPolishUrl(stringId), { method: 'GET', credentials: 'same-origin', headers }, { isUrgent });
+      const json = res.ok ? await res.json() : null;
+      if (!json || json.success === false || !json.data) throw new Error(`Crowdin sent no texts (${res.status})`);
+      return extractPolish(json);
     }
 
-    async function get(stringId) {
-      if (!stringId) return { text: null, source: 'none' };
-      if (cache.has(stringId)) return { text: cache.get(stringId), source: 'api' };
-      const text = await fromApi(stringId);
-      if (text !== null) {
-        cache.set(stringId, text);
-        return { text, source: 'api' };
-      }
-      let domText = null;
-      try { domText = domFallbackFn ? domFallbackFn() : null; } catch (_) { domText = null; }
-      return domText ? { text: domText, source: 'dom' } : { text: null, source: 'none' };
-    }
-
-    return { get };
+    return {
+      /**
+       * @param {string|null} stringId
+       * @param {{isUrgent?: boolean}} [how]  isUrgent: the user is looking at this string
+       * @returns {Promise<string|null>} null when the string has no Polish text; rejects when it can't be had, and asks again next time
+       */
+      get(stringId, { isUrgent = false } = {}) {
+        if (!stringId) return Promise.resolve(null);
+        if (!texts.has(stringId)) {
+          const work = request(stringId, isUrgent);
+          work.catch(() => texts.delete(stringId));
+          texts.set(stringId, work);
+        }
+        return texts.get(stringId);
+      },
+    };
   }
 
   const api = { PROJECT_ID, TARGET_LANGUAGE_ID, buildPolishUrl, readCsrfToken, extractPolish, createPolishTextService };

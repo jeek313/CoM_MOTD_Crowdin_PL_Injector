@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const NS = root.CoMPL;
-  const { util, gameFolder, voiceIndex, audio, polishText, playback, crowdinPage, playerUi, messages, speakers, scriptFile, dialogueIndex, triggerNotes,
+  const { util, gameFolder, voiceIndex, audio, crowdinRequests, polishText, playback, crowdinPage, playerUi, messages, speakers, scriptFile, dialogueIndex, triggerNotes,
     crowdinStrings, characterNames, lineJump, dialogueUi, dialogue } = NS;
   const doc = root.document;
   const LOG = '[CoM_MOTD_Crowdin_PL_Injector]';
@@ -18,12 +18,15 @@
 
   // Firefox content scripts must use content.fetch for same-origin requests that carry the page's cookies.
   // eslint-disable-next-line no-undef
-  const fetchFn = typeof content !== 'undefined' && content.fetch ? content.fetch.bind(content) : root.fetch.bind(root);
-  const polish = polishText.createPolishTextService({
-    fetchFn,
-    cookieFn: () => doc.cookie,
-    domFallbackFn: () => crowdinPage.readPolishFromDom(doc),
+  const pageFetch = typeof content !== 'undefined' && content.fetch ? content.fetch.bind(content) : root.fetch.bind(root);
+  // Everything that is asked of Crowdin goes through here.
+  const { fetch: fetchFn } = crowdinRequests.create({
+    fetchFn: pageFetch,
+    storage: { getItem: key => root.localStorage.getItem(key), setItem: (key, value) => root.localStorage.setItem(key, value), removeItem: key => root.localStorage.removeItem(key) },
+    onPause: until => console.warn(LOG, `Crowdin turns requests away: nothing more is asked before ${new Date(until).toLocaleTimeString()}`),
   });
+  const cookieFn = () => doc.cookie;
+  const polish = polishText.createPolishTextService({ fetchFn, cookieFn });
 
   let copyQueue = Promise.resolve(); // copy saves and clears, one at a time
   let index = null;          // voice index, once the archives are read
@@ -42,8 +45,7 @@
   const ui = playerUi.createPlayerUi(doc, { onToggle, onSeek, onVoiceStep, onVoicePick, onAction });
 
   // For names and for Side-by-Side. The section has its own, which drops its requests when the section closes.
-  const polishOnly = polishText.createPolishTextService({ fetchFn, cookieFn: () => doc.cookie, domFallbackFn: () => null });
-  const lookups = crowdinStrings.create({ fetchFn, cookieFn: () => doc.cookie, polish: polishOnly });
+  const lookups = crowdinStrings.create({ fetchFn, cookieFn, polish });
   const names = characterNames.create({ strings: lookups });
 
   const section = createSection();
@@ -53,7 +55,7 @@
   /** The section, or null if it can't be made: the player works without it. */
   function createSection() {
     try {
-      const strings = crowdinStrings.create({ fetchFn, cookieFn: () => doc.cookie, polish: polishOnly });
+      const strings = crowdinStrings.create({ fetchFn, cookieFn, polish });
       const wait = ms => new Promise(done => root.setTimeout(done, ms));
       const isOwn = target => target === ui.host || section.ui.owns(target);
       return dialogue.create({
@@ -287,8 +289,10 @@
 
     const { key, stringId } = current;
     ui.setPolish(null, 'loading');
-    polish.get(stringId).then(result => {
-      if (polishGuard.isCurrent(polishToken)) ui.setPolish(result.text, result.text ? 'ok' : 'unavailable');
+    polish.get(stringId, { isUrgent: true }).catch(() => null).then(found => {
+      if (!polishGuard.isCurrent(polishToken)) return;
+      const text = found || crowdinPage.readPolishFromDom(doc);
+      ui.setPolish(text, text ? 'ok' : 'unavailable');
     });
 
     if (!index || !key) return;

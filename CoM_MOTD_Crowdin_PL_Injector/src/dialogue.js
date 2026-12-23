@@ -34,8 +34,8 @@
     let isVisible = false;
     let current = { key: null, stringId: null };
     let isChangedWhileHidden = false;
-    // The conversation shown: {status, places, at, conversation, neighbours, toggled, fileId, isLoaded, hasFailed, isComplete}.
-    // isLoaded: its strings are there; isComplete: also the choices only found by their words, or null if they can't be had.
+    // The conversation shown: {status, places, at, conversation, neighbours, toggled, fileId, isLoaded, failure, isComplete}.
+    // isLoaded: its strings are there; failure: the error if some texts can't be had; isComplete: also the choices only found by their words, or null if they can't be had.
     // neighbours: the character's conversations before and after it, {previous, next}, each {place, conversation, fileId, isComplete} or null.
     let open = null;
     let view = null;
@@ -47,6 +47,7 @@
     const showGuard = util.createLatestGuard(), playGuard = util.createLatestGuard(), neighbourGuard = util.createLatestGuard();
     const polish = new Map();  // string's ID -> text, null when there is none
     const asked = new Set();   // IDs whose Polish is on its way
+    const missing = new Set(); // IDs whose Polish failed, or was dropped when the section closed: asked for again when the user goes on
     const byText = new Map();  // Czech text -> the choices in Crowdin that have it
 
     const ui = createUi({ onLine, onPlay: onPlayLine, onToggle, onToggleAll, onPlace, onNeighbour, onVisible, onRowsShown: ids => ids.forEach(askPolish), onAction: onUiAction });
@@ -119,6 +120,8 @@
       });
     }
 
+    const failureNotice = err => (err.code === 'paused' ? messages.dialogue.paused(err.until) : messages.dialogue.textsFailed());
+
     function draw() {
       if (!isVisible) return;
       view = viewNow();
@@ -127,7 +130,7 @@
         progress: progressOf(open || {}),
         neighbours: neighbours && { previous: buttonOf(neighbours.previous), next: buttonOf(neighbours.next) },
         playingKey: engine.playing && playing ? playing.key : null, canPlay: hasRecording, openingId: opening,
-        notice: problem || (open && open.hasFailed ? messages.dialogue.textsFailed() : null) || notice,
+        notice: problem || (open && open.failure ? failureNotice(open.failure) : null) || notice,
       });
       if (view) view.needPolish.forEach(askPolish);
     }
@@ -159,7 +162,8 @@
     async function load(force = false, key = current.key) {
       const token = showGuard.next(), isCurrent = () => showGuard.isCurrent(token), shown = open;
       const { conversation } = shown, onPart = () => { if (isCurrent()) drawSoon(); };
-      shown.hasFailed = false;
+      shown.failure = null;
+      askMissing();
       if (shown.isComplete === null) shown.isComplete = false;
       names.load([conversation.npc, ...partsOf(conversation).lines.map(l => l.who)]).then(isNew => { if (isNew) onPart(); });
       try {
@@ -167,7 +171,7 @@
       } catch (err) {
         if (!isCurrent()) return;
         console.warn(LOG, 'loading the texts of a conversation failed', err);
-        shown.hasFailed = true;
+        shown.failure = err;
         for (const part of [shown, ...sidesOf(shown)]) part.isComplete = null;
         draw();
         return;
@@ -205,17 +209,32 @@
     function askPolish(id) {
       if (polish.has(id) || asked.has(id)) return;
       asked.add(id);
-      strings.polishOf(id).then(text => { asked.delete(id); polish.set(id, text); drawSoon(); }, () => asked.delete(id));
+      strings.polishOf(id).then(text => polish.set(id, text), err => {
+        missing.add(id);
+        if (err.code === 'cancelled') return;
+        polish.set(id, null);
+        if (err.code === 'paused' && open) open.failure = err;
+      }).then(() => { asked.delete(id); drawSoon(); });
+    }
+
+    function askMissing() {
+      const ids = [...missing];
+      forgetMissing();
+      ids.forEach(askPolish);
+    }
+    function forgetMissing() {
+      for (const id of missing) polish.delete(id);
+      missing.clear();
     }
 
     // ---- which conversation ----
 
     function enter(status, places, at) {
       stop();
-      for (const [id, text] of polish) if (text === null) polish.delete(id); // it may have failed: ask again
+      forgetMissing();
       const siblings = index.siblings(places[at]);
       const sideOf = place => place && { place, conversation: index.conversation(place), fileId: null, isComplete: false };
-      open = { status, places, at, conversation: index.conversation(places[at]), neighbours: siblings && { previous: sideOf(siblings.previous), next: sideOf(siblings.next) }, toggled: new Map(), isLoaded: false, hasFailed: false, isComplete: false, fileId: null };
+      open = { status, places, at, conversation: index.conversation(places[at]), neighbours: siblings && { previous: sideOf(siblings.previous), next: sideOf(siblings.next) }, toggled: new Map(), isLoaded: false, failure: null, isComplete: false, fileId: null };
     }
 
     /** Shows the conversation of the selected string: the one already open if the string is in it, else its first. */
@@ -259,7 +278,7 @@
       } catch (err) {
         if (!showGuard.isCurrent(token)) return;
         console.warn(LOG, 'loading a choice failed', err);
-        looking.hasFailed = true;
+        looking.failure = err;
       }
       if (!showGuard.isCurrent(token)) return;
       looking.isLooking = false;

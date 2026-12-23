@@ -115,6 +115,11 @@
     noScripts: () => ({ message: `The game's script file is missing. ${SELECT_AGAIN}`, tone: 'warn', actions: [ACTION.selectFiles] }),
     readFailed: () => ({ message: "Couldn't read the conversations from the game's files. Select them again.", tone: 'warn', actions: [ACTION.selectFiles] }),
     textsFailed: () => ({ message: "Couldn't load the texts.", tone: 'warn', actions: [{ id: RETRY, label: 'Try again' }] }),
+    /** @param {number} until  when the extension asks Crowdin again at the earliest */
+    paused(until, now = Date.now()) {
+      const minutes = Math.max(1, Math.ceil((until - now) / 60000));
+      return { message: `Crowdin is turning requests away for now. Try again in ${minutes === 1 ? 'a minute' : `${minutes} minutes`}.`, tone: 'warn', actions: [{ id: RETRY, label: 'Try again' }] };
+    },
     jumpFailed: url => ({ message: "Couldn't open this line.", tone: 'warn', link: { href: url, label: 'Open it in a new tab' } }),
   };
 

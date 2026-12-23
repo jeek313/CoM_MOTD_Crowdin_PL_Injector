@@ -11,13 +11,13 @@ const phrase = (key, text = 'Hello', cs = 'Ahoj', more = {}) => ({
 const answer = phrases => ({ ok: true, status: 200, json: async () => ({ data: { phrases } }) });
 
 /** @param {(fields: object) => object} respond  the response to a request with these fields */
-function setup(respond, { polish = { get: async () => ({ text: null, source: 'none' }) } } = {}) {
+function setup(respond, { polish = { get: async () => null } } = {}) {
   const requests = [];
   const clock = { now: 0 };
   const strings = crowdinStrings.create({
-    fetchFn: async (url, opts) => {
+    fetchFn: async (url, opts, how) => {
       const fields = Object.fromEntries(new URLSearchParams(opts.body));
-      requests.push({ url, opts, fields });
+      requests.push({ url, opts, fields, how });
       return respond(fields);
     },
     cookieFn: () => 'csrf_token=tok%2F1',
@@ -164,7 +164,7 @@ test('at most four searches at a time', async () => {
 test('Polish: at most four requests at a time, each string once', async () => {
   let running = 0, most = 0;
   const asked = [], waiting = [];
-  const polish = { get: id => { asked.push(id); most = Math.max(most, ++running); return new Promise(done => waiting.push(() => { running--; done({ text: `pl ${id}`, source: 'api' }); })); } };
+  const polish = { get: id => { asked.push(id); most = Math.max(most, ++running); return new Promise(done => waiting.push(() => { running--; done(`pl ${id}`); })); } };
   const { strings } = setup(() => answer([]), { polish });
   const all = Promise.all(['1', '2', '3', '4', '5', '6', '1'].map(id => strings.polishOf(id)));
   while (asked.length < 6 || waiting.length) { const next = waiting.shift(); if (next) next(); await new Promise(r => setImmediate(r)); }
@@ -173,12 +173,29 @@ test('Polish: at most four requests at a time, each string once', async () => {
   assert.deepEqual(asked, ['1', '2', '3', '4', '5', '6']);
 });
 
-test('Polish: a failed request, or text read from the page for another string, is no text, and is asked again later', async () => {
-  const answers = [{ text: 'Cudze zdanie', source: 'dom' }, { text: null, source: 'none' }, { text: 'Tak.', source: 'api' }];
-  const { strings } = setup(() => answer([]), { polish: { get: async () => answers.shift() } });
-  assert.equal(await strings.polishOf('1'), null);
-  assert.equal(await strings.polishOf('1'), null);
+test('Polish: null when there is none; a failure rejects, and is asked again next time', async () => {
+  const answers = [() => { throw new Error('500'); }, () => 'Tak.', () => null], asked = [];
+  const { strings } = setup(() => answer([]), { polish: { get: async id => { asked.push(id); return answers.shift()(); } } });
+  await assert.rejects(strings.polishOf('1'), /500/);
   assert.equal(await strings.polishOf('1'), 'Tak.');
+  assert.equal(await strings.polishOf('2'), null);
+  assert.equal(await strings.polishOf('2'), null);
+  assert.deepEqual(asked, ['1', '1', '2']);
+});
+
+test('a search with more than five pages is a failure: no conversation has so many strings', async () => {
+  const full = n => Array.from({ length: 100 }, (_, i) => phrase(`DIA_A_${n}_${i}`, 'x', 'y', { id: n * 1000 + i }));
+  const { strings, requests } = setup(({ page }) => answer(full(Number(page))));
+  await assert.rejects(strings.load(['DIA_A']), /more/);
+  assert.equal(requests.length, 5);
+  assert.equal(strings.get('DIA_A_1_1'), null);
+});
+
+test('only the pages of a jump are urgent: the user waits for them', async () => {
+  const { strings, requests } = setup(() => answer([]));
+  await strings.load(['DIA_A']);
+  await strings.listPage({ file_id: '5' }, 2);
+  assert.deepEqual(requests.map(r => r.how.isUrgent), [false, true]);
 });
 
 test('listPage sends the given fields with another page', async () => {

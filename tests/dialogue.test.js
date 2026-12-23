@@ -41,7 +41,7 @@ function fakeIndex(conversations = [TOPIC, ...SHARED, other('DIA_KURT_B', 'DIA_K
 
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(r => setImmediate(r)); };
 
-function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {}, loadNames = async () => false, czech = async () => {} } = {}) {
+function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {}, loadNames = async () => false, czech = async () => {}, polish = async id => `pl ${id}` } = {}) {
   const known = new Map(), calls = [], renders = [], pending = [], frames = [], timers = [];
   let handlers = null, isManual = false, onFail = null;
   const idOf = key => `id:${key}`;
@@ -56,7 +56,7 @@ function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {}
     },
     refresh: async id => { calls.push(['refresh', id]); },
     findCzech: async text => { calls.push(['findCzech', text]); await czech(); return known.size ? [{ ...stringOf('DIA_ELSEWHERE_CHOICE'), cs: text }] : []; },
-    polishOf: async id => { calls.push(['polish', id]); return `pl ${id}`; },
+    polishOf: async id => { calls.push(['polish', id]); return polish(id); },
     get: key => known.get(key.toUpperCase()) || null,
     cancel: () => calls.push(['cancel']),
     getLine: line => known.get((line.shared ? `SVM_COMMON_${line.shared}` : line.key).toUpperCase()) || null,
@@ -522,6 +522,53 @@ test('Polish is asked for shown rows and for the warning, nothing else', async (
   t.handlers.onRowsShown(['id:DIA_KURT_A_01_01']);
   assert.equal(asked().length, 3);
   assert.equal(t.row('DIA_KURT_A_01_01').pl, 'pl id:DIA_KURT_A_01_01');
+});
+
+const rejected = code => Object.assign(new Error(code), { code, until: Date.now() + 90_000 });
+
+test('Polish that failed shows as unavailable, and is asked for again with the next string', async () => {
+  const failures = [rejected('500')];
+  const t = setup({ polish: async id => { if (failures.length) throw failures.pop(); return `pl ${id}`; } }), id = t.idOf('DIA_KURT_A_01_09');
+  await t.select('DIA_KURT_A_01_01');
+  const asked = () => t.calls.filter(c => c[0] === 'polish' && c[1] === id).length;
+  t.handlers.onRowsShown([id]);
+  await t.flush();
+  assert.deepEqual([asked(), t.row('DIA_KURT_A_01_09').pl], [1, null]);
+  await t.flush();
+  assert.equal(asked(), 1); // not by itself
+  await t.select('DIA_KURT_A_01_09');
+  assert.deepEqual([asked(), t.row('DIA_KURT_A_01_09').pl], [2, `pl ${id}`]);
+});
+
+test('Polish dropped by closing the section is asked for when it opens again, though its row was already reported', async () => {
+  let drop = null;
+  const t = setup({ polish: id => (drop ? Promise.resolve(`pl ${id}`) : new Promise((_, reject) => { drop = () => reject(rejected('cancelled')); })) }), id = t.idOf('DIA_KURT_A_01_09');
+  await t.select('DIA_KURT_A_01_01');
+  t.handlers.onRowsShown([id]);
+  t.handlers.onVisible(false);
+  drop();
+  await t.flush();
+  assert.equal(t.row('DIA_KURT_A_01_09').pl, undefined);
+  t.handlers.onVisible(true);
+  await t.flush();
+  assert.equal(t.row('DIA_KURT_A_01_09').pl, `pl ${id}`);
+});
+
+test('Crowdin turns requests away: the notice says when to try again, also when only Polish texts are missing', async () => {
+  const t = setup({ polish: async () => { throw rejected('paused'); } });
+  await t.select('DIA_KURT_A_01_01');
+  assert.equal(t.last().state.notice, null);
+  t.handlers.onRowsShown([t.idOf('DIA_KURT_A_01_09')]);
+  await t.flush();
+  assert.match(t.last().state.notice.message, /turning requests away.*in 2 minutes/);
+  assert.equal(t.last().state.notice.actions[0].label, 'Try again');
+
+  const u = setup();
+  u.manual();
+  await u.select('DIA_KURT_A_01_01');
+  u.pending.splice(0).forEach(p => p.reject(rejected('paused')));
+  await u.flush();
+  assert.match(u.last().state.notice.message, /turning requests away/);
 });
 
 test('playing a line pauses the player; onPlay of the player pauses the section', async () => {

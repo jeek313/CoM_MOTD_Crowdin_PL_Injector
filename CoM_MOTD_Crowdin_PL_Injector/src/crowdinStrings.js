@@ -7,9 +7,9 @@
 
   const ENDPOINT = '/backend/phrases';
   const SHARED_FILE_ID = 16158; // svm.d.json, with the lines many characters share
-  const PAGE_SIZE = 100;
+  const PAGE_SIZE = 100, MOST_PAGES = 5; // no conversation has so many strings: something is wrong with the search
   const FRESH_MS = 5 * 60 * 1000;
-  const AT_ONCE = 4; // requests of one kind
+  const AT_ONCE = 4; // of one kind; those still waiting here can be dropped
   const CHOICE_KEY = /_(Choice|Description)\s*$/i;
 
   const normalize = key => String(key || '').trim().toUpperCase();
@@ -68,13 +68,13 @@
       clear: () => { for (const { reject } of waiting.splice(0)) reject(cancelled()); },
     };
   }
-  const cancelled = () => new Error('cancelled');
+  const cancelled = () => Object.assign(new Error('cancelled'), { code: 'cancelled' });
 
   /**
    * @param {object} deps
-   * @param {Function} deps.fetchFn
+   * @param {Function} deps.fetchFn                                             from crowdinRequests
    * @param {() => string} deps.cookieFn
-   * @param {{get: (id: string) => Promise<{text: string|null, source: string}>}} deps.polish  from polishText
+   * @param {{get: (id: string) => Promise<string|null>}} deps.polish  from polishText
    * @param {() => number} [deps.now]
    */
   function create({ fetchFn, cookieFn, polish, now = Date.now }) {
@@ -97,11 +97,11 @@
       byShared.get(shared.name).set(s.id, s);
     }
 
-    async function request(fields) {
+    async function request(fields, isUrgent = false) {
       const headers = { 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' };
       const token = polishText.readCsrfToken(cookieFn());
       if (token) headers['X-Csrf-Token'] = token;
-      const res = await fetchFn(ENDPOINT, { method: 'POST', credentials: 'same-origin', headers, body: new URLSearchParams(fields).toString() });
+      const res = await fetchFn(ENDPOINT, { method: 'POST', credentials: 'same-origin', headers, body: new URLSearchParams(fields).toString() }, { isUrgent });
       if (!res || !res.ok) throw new Error(`Crowdin answered ${res ? res.status : 'nothing'}`);
       const json = await res.json();
       const phrases = json && json.data && json.data.phrases;
@@ -117,12 +117,13 @@
     /** Every string found, or an error: never only some of the pages. */
     async function searchAll(query, opts) {
       const found = new Map(), before = cancels;
-      for (let page = 1; ; page++) {
+      for (let page = 1; page <= MOST_PAGES; page++) {
         if (cancels !== before) throw cancelled();
         const strings = await search(query, page, opts), known = found.size;
         for (const s of strings) found.set(s.id, s);
         if (strings.length < PAGE_SIZE || found.size === known) return [...found.values()];
       }
+      throw new Error(`Crowdin found more than ${MOST_PAGES * PAGE_SIZE} strings for ${query}`);
     }
 
     function loadPrefix(prefix, force) {
@@ -171,18 +172,11 @@
       return czech.get(text);
     }
 
-    /** Null when there is none or it can't be had; rejects only after `cancel`. */
+    /** Null when there is none. Rejects when it can't be had, or after `cancel`; it can be asked for again. */
     function polishOf(id) {
       if (!polishTexts.has(id)) {
-        const work = polishRequests.add(async () => {
-          let text = null;
-          try {
-            const result = await polish.get(id);
-            if (result.source === 'api') text = result.text; // from the page it would be the open string's
-          } catch (_) { /* no text */ }
-          if (text === null) forget(polishTexts, id, work);
-          return text;
-        });
+        const work = polishRequests.add(() => polish.get(id));
+        work.catch(() => forget(polishTexts, id, work));
         polishTexts.set(id, work);
       }
       return polishTexts.get(id);
@@ -198,8 +192,8 @@
       /** The string of a line from the dialogue index. `selectedId`: the string to prefer when several would do. */
       getLine: (line, selectedId = null) => (line.shared ? sharedLines.pick([...(byShared.get(line.shared) || new Map()).values()], line, selectedId) : byKey.get(normalize(line.key)) || null),
       byId: id => byId.get(id) || null,
-      /** A page of a list as Crowdin would show it, in its order. `params` are Crowdin's own request fields. */
-      listPage: (params, page) => request({ ...params, page }),
+      /** A page of a list as Crowdin would show it, in its order, for a jump. `params` are Crowdin's own request fields. */
+      listPage: (params, page) => request({ ...params, page }, true),
     };
   }
 
