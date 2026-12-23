@@ -3,6 +3,7 @@
   'use strict';
   const NS = (root.CoMPL = root.CoMPL || {});
   const vdf = NS.vdf || require('./vdf.js');
+  const sharedLines = NS.sharedLines || require('./sharedLines.js');
 
   const SVM_FILE = /^SVM_(\d+)_(.+)\.WAV$/;
 
@@ -40,9 +41,11 @@
       if (!normalized) return [];
       const direct = byName.get(normalized + '.WAV');
       if (direct) return [direct];
-      if (!normalized.startsWith('SVM_')) return [];
-      const line = normalized.slice(4).replace(/^COMMON_/, '');
-      return (svmByLine.get(line) || []).slice();
+      const shared = sharedLines.parse(normalized);
+      if (!shared || typeof shared.form === 'number') return [];
+      const all = svmByLine.get(shared.name) || [], voices = sharedLines.voicesOf(shared.form);
+      const own = all.filter(e => voices.includes(e.voice));
+      return own.length ? own : all.slice();
     }
 
     return {

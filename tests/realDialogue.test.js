@@ -5,10 +5,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const scriptFile = require('../CoM_MOTD_Crowdin_PL_Injector/src/scriptFile.js');
+const sharedLines = require('../CoM_MOTD_Crowdin_PL_Injector/src/sharedLines.js');
 const speakers = require('../CoM_MOTD_Crowdin_PL_Injector/src/speakers.js');
 const dialogueIndex = require('../CoM_MOTD_Crowdin_PL_Injector/src/dialogueIndex.js');
 const conditionText = require('../CoM_MOTD_Crowdin_PL_Injector/src/conditionText.js');
 const triggerNotes = require('../CoM_MOTD_Crowdin_PL_Injector/src/triggerNotes.js');
+const dialogueView = require('../CoM_MOTD_Crowdin_PL_Injector/src/dialogueView.js');
 
 const DEFAULT_DIR = 'D:\\Games\\SteamLibrary\\steamapps\\common\\TheChroniclesOfMyrtana';
 const scriptsPath = path.join(process.env.COM_GAME_DIR || DEFAULT_DIR, 'Data', 'KM_ScriptsCS.mod');
@@ -67,7 +69,7 @@ function gameIndex() {
     const started = Date.now();
     const index = await dialogueIndex.build(script, people, { notes: triggerNotes, subtitles: texts });
     conditionText.create = create;
-    return { index, script, asked, ms: Date.now() - started, lines: spokenLines(script) };
+    return { index, script, asked, ms: Date.now() - started, lines: spokenLines(script), shared: sharedNames(script) };
   })();
   return indexed;
 }
@@ -88,6 +90,22 @@ function spokenLines(script) {
   }
   return lines;
 }
+/** Every line that scripts say by its name: B_Say(self, other, "$WEATHER"). */
+function sharedNames(script) {
+  const { OP, T } = scriptFile, says = new Set(['B_SAY', 'B_SAY_OVERLAY'].map(script.indexOf)), names = new Set();
+  for (let fn = 0; fn < script.count; fn++) {
+    if (!script.isFunction(fn)) continue;
+    let text = -1;
+    script.walk(script.address(fn), script.endOf(script.address(fn)), (op, arg) => {
+      if (op === OP.BL && says.has(script.functionAt(arg)) && text >= 0 && script.type(text) === T.STRING) {
+        const [value] = script.value(text) || [];
+        if (value && value.startsWith('$')) names.add(value.slice(1).trim().toUpperCase());
+      }
+      text = op === OP.PUSHV ? arg : -1;
+    });
+  }
+  return names;
+}
 const between = (n, from, to, what) => assert.ok(n >= from && n <= to, `${what}: ${n}`);
 const some = (steps, test) => steps.some(s => test(s) || (s.options || []).some(o => some(o.steps, test)));
 
@@ -96,7 +114,7 @@ test('real scripts: the index covers every line', { skip }, async t => {
   t.diagnostic(`dialogue index: ${ms} ms, longest slice ${Math.round(index.stats.longestSliceMs)} ms`);
   assert.ok(ms < 15000, `build took ${ms} ms`); // 1 to 1.4 s on an idle computer, 5 s on a busy one
   assert.equal(index.stats.topics, 8583);
-  between(index.stats.lines, 38000, 39500, 'lines');
+  between(index.stats.lines, 39000, 40000, 'lines');
   const count = { conversation: 0, trigger: 0, unused: 0, unknown: 0 };
   for (const key of lines.keys()) {
     count[index.status(key)]++;
@@ -108,12 +126,51 @@ test('real scripts: the index covers every line', { skip }, async t => {
   assert.ok(Number.isFinite(count.conversation));
 });
 
+test('real scripts: the index covers the lines many characters share, and knows who says them', { skip }, async t => {
+  const { index, shared } = await gameIndex();
+  between(shared.size, 1000, 1100, 'shared lines');
+  const count = { conversation: 0, trigger: 0, unused: 0, unknown: 0 };
+  let said = 0, noVoice = 0, slowest = 0;
+  for (const name of shared) {
+    const started = performance.now(), places = index.places(`SVM_${name}`);
+    count[index.status(`SVM_${name}`)]++;
+    slowest = Math.max(slowest, performance.now() - started);
+    const isIt = s => s.t === 'line' && s.shared === name && (said++, noVoice += s.voice === null, true);
+    assert.ok(places.length && places.some(p => some(index.conversation(p).steps, isIt)), `${name} isn't where the index says`);
+  }
+  // 247 conversations have this line; a string of one voice belongs only to the ones where that voice says it.
+  const places = index.places('SVM_1_NoLearnNoPoints'), isIt = s => s.shared === 'NOLEARNNOPOINTS' && (s.voice === null || s.sameWords.includes(1));
+  assert.ok(places.length < 247 && places.every(p => some(index.conversation(p).steps, isIt)), `${places.length} places`);
+  t.diagnostic(`${JSON.stringify(count)}; ${noVoice} of ${said} without a voice; slowest ${Math.round(slowest)} ms`);
+  assert.equal(count.unknown, 0);
+  assert.ok(slowest < 300, `finding the places of a line took ${Math.round(slowest)} ms`);
+});
+
+test('real scripts: every row of a conversation has an id of its own, also when a menu is there several times', { skip }, async () => {
+  const { index, script } = await gameIndex();
+  const resolve = links => (links ? { string: null, isLine: false } : null), everyBranch = { has: () => true, get: () => true };
+  let repeated = 0;
+  for (let i = 0; i < script.count; i++) {
+    if (!script.isInstance(i) || script.parent(i) !== script.indexOf('C_INFO')) continue;
+    const conversation = index.conversation({ id: script.name(i), kind: 'topic', fn: topicFunction(script, i), name: script.name(i) });
+    const menus = [];
+    some(conversation.steps, s => { if (s.t === 'choices') menus.push(s.id); return false; });
+    if (new Set(menus).size === menus.length) continue;
+    repeated++;
+    const { rows } = dialogueView.build({ conversation, status: 'conversation', get: () => null, resolve, polish: () => null, selectedId: null, selectedKey: '', toggled: everyBranch, places: [conversation.place], questTitle: () => null, isLoading: false });
+    const ids = rows.map(r => r.rowId);
+    assert.equal(new Set(ids).size, ids.length, `${script.name(i)}: ${ids.filter((id, k) => ids.indexOf(id) !== k).slice(0, 3)}`);
+  }
+  assert.ok(repeated >= 4, `only ${repeated} conversations with a menu that is there several times`);
+});
+
 test('real scripts: a conversation contains the string it was opened for', { skip }, async () => {
   const { index, lines } = await gameIndex();
   // As a line, or as the text of a choice: scripts sometimes reuse a line's string for one.
   const names = (links, key) => !!links && links.names.includes(key);
+  // Two scripts name one voice's version of a shared line themselves; it is also there wherever the line is said.
   const shows = (c, key) => names(c.topic, key) || some(c.steps, s =>
-    (s.t === 'line' && s.key.toUpperCase() === key) || (s.t === 'choices' && s.options.some(o => names(o.links, key))));
+    (s.t === 'line' && (s.key.toUpperCase() === key || (!!s.shared && s.shared === (sharedLines.parse(key) || {}).name))) || (s.t === 'choices' && s.options.some(o => names(o.links, key))));
   const missing = [...lines.keys()].filter(key => !index.places(key).every(p => shows(index.conversation(p), key)));
   assert.deepEqual(missing, []);
 });
@@ -137,10 +194,10 @@ test('real scripts: topics with lines that replace each other, and conditions in
     if (some(steps, s => s.t === 'oneOf' && s.options.length > 1)) alternatives++;
     collect(steps);
   }
-  between(alternatives, 1300, 1600, 'topics with alternatives');
+  between(alternatives, 1800, 2100, 'topics with alternatives');
   const worded = [...asked.values()].filter(Boolean).length;
-  t.diagnostic(`${worded} of ${asked.size} conditions in words; slowest conversation ${Math.round(slowest)} ms`);
-  between(asked.size, 8000, 11000, 'conditions that decide something');
+  t.diagnostic(`${alternatives} topics with alternatives; ${worded} of ${asked.size} conditions in words; slowest conversation ${Math.round(slowest)} ms`);
+  between(asked.size, 11000, 13000, 'conditions that decide something');
   assert.ok(worded >= 4000, `only ${worded} conditions in words`);
   assert.ok(slowest < 500, `reading a conversation took ${Math.round(slowest)} ms`);
   assert.deepEqual([...wordings].filter(w => /undefined|null|NaN|[A-Z]{2,}_[A-Z0-9]/.test(w)), []);
@@ -157,13 +214,13 @@ function topicFunction(script, topic) {
 }
 
 test('real scripts: every trigger is described, and every description belongs to a function', { skip }, async () => {
-  const { index, script, lines } = await gameIndex();
+  const { index, script, lines, shared } = await gameIndex();
   assert.deepEqual(Object.keys(triggerNotes.functions).filter(name => !script.isFunction(script.indexOf(name))), []);
   assert.deepEqual(triggerNotes.startedByLevel.filter(name => !script.isFunction(script.indexOf(name))), []);
   assert.deepEqual(Object.keys(triggerNotes.lines).filter(key => !lines.has(key)), []);
   const undescribed = new Set();
-  for (const key of lines.keys()) {
-    if (index.status(key) !== 'trigger') continue;
+  for (const key of [...lines.keys(), ...[...shared].map(name => `SVM_${name}`)]) {
+    if (['unused', 'unknown'].includes(index.status(key))) continue; // these have a message of their own
     for (const p of index.places(key)) if (p.kind === 'trigger' && !(p.name in triggerNotes.functions)) undescribed.add(p.name);
   }
   assert.deepEqual([...undescribed], []);

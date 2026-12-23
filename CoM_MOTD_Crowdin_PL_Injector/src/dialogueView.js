@@ -3,6 +3,7 @@
   'use strict';
   const NS = (root.CoMPL = root.CoMPL || {});
   const triggerNotes = NS.triggerNotes || require('./triggerNotes.js');
+  const sharedLines = NS.sharedLines || require('./sharedLines.js');
 
   const DEEPEST = 4; // levels of indent
   const BUILT_TEXT = '(text put together by the game)';
@@ -70,7 +71,7 @@
    * @param {object} input
    * @param {object|null} input.conversation  from the dialogue index
    * @param {string} input.status             of the selected string, from the dialogue index
-   * @param {(key: string) => object|null} input.get        the Crowdin string of a line
+   * @param {(line: object) => object|null} input.get       the Crowdin string of a line
    * @param {(links: object) => object|null} input.resolve  the Crowdin string of a choice
    * @param {(id: string) => string|null|undefined} input.polish  undefined: not asked yet, null: there is none
    * @param {string|null} input.selectedId
@@ -94,6 +95,13 @@
     const stringOf = links => (links ? resolve(links) : null);
     const isSelected = (string, keys) => (string ? string.id === selectedId || (!!selectedKey && normalize(string.key) === selectedKey)
       : !!selectedKey && keys.some(k => normalize(k) === selectedKey));
+    const selectedShared = sharedLines.parse(selectedKey);
+    /** Before its string is there, a line many characters share counts as selected if its speaker may say the selected string. */
+    const isLineSelected = step => {
+      const string = get(step);
+      if (string || !step.shared) return isSelected(string, [step.key]);
+      return !!selectedShared && selectedShared.name === step.shared && sharedLines.fits(selectedShared.form, step);
+    };
     const isChoiceSelected = links => !!links && isSelected(stringOf(links), [...links.names, links.sameAsLine]);
     const texts = string => ({
       id: string ? string.id : null, en: string ? string.en : '', cs: string ? string.cs : '', pl: string ? polish(string.id) : null, status: string ? string.status : null,
@@ -107,15 +115,15 @@
       return npc ? `Back to ${nameOf(npc)}'s other topics` : 'Back to the other topics';
     }
 
-    const holdsSelected = inside => inside.some(s => (s.t === 'line' ? isSelected(get(s.key), [s.key])
+    const holdsSelected = inside => inside.some(s => (s.t === 'line' ? isLineSelected(s)
       : (s.options || []).some(o => (s.t === 'choices' && isChoiceSelected(o.links)) || holdsSelected(o.steps))));
 
     /** Whether a choice's text is a string of its own, and not the one of the line Marvin says. */
-    const isOwn = (string, branch) => !!string && !answersIn(branch).some(a => (get(a.key) || {}).id === string.id);
+    const isOwn = (string, branch) => !!string && !answersIn(branch).some(a => (get(a) || {}).id === string.id);
 
     /** The strings in a branch. Null for a line whose string isn't known. */
     const stringsIn = branch => branch.flatMap(s => {
-      if (s.t === 'line') return [get(s.key)];
+      if (s.t === 'line') return [get(s)];
       return (s.options || []).flatMap(o => {
         const string = s.t === 'choices' ? stringOf(o.links) : null;
         return [...(isOwn(string, o.steps) ? [string] : []), ...stringsIn(o.steps)];
@@ -130,7 +138,7 @@
     /** The game gives both texts, but only a translator can tell if they were meant to differ: ask only when the originals match. */
     function warningFor(string, branch) {
       if (!string || !plain(string.cs)) return null;
-      const spoken = answersIn(branch).map(a => get(a.key)).filter(s => s && s.id !== string.id && sameText(s.en, string.en) && plain(s.cs));
+      const spoken = answersIn(branch).map(get).filter(s => s && s.id !== string.id && sameText(s.en, string.en) && plain(s.cs));
       if (!spoken.length || spoken.some(s => sameText(s.cs, string.cs))) return null;
       for (const { id } of [string, ...spoken]) if (polish(id) === undefined) needPolish.add(id);
       return spoken.some(s => sameText(polish(s.id), polish(string.id))) ? WARNING : null;
@@ -139,10 +147,10 @@
     const label = (rowId, text, indent) => { if (text) rows.push({ kind: 'label', rowId, text, indent: Math.min(indent, DEEPEST) }); };
 
     /** @param {object[]} branch  the steps after the choice  @param {boolean|null} open  null: no arrow */
-    function addChoice(optionId, links, branch, indent, open, summary) {
+    function addChoice(rowId, optionId, links, branch, indent, open, summary) {
       const string = stringOf(links);
       rows.push({
-        kind: 'choice', rowId: optionId, optionId, ...texts(string), indent: Math.min(indent, DEEPEST), selected: isChoiceSelected(links), open, summary,
+        kind: 'choice', rowId, optionId, ...texts(string), indent: Math.min(indent, DEEPEST), selected: isChoiceSelected(links), open, summary,
         warning: warningFor(string, branch), gameText: string ? null : links ? links.text : BUILT_TEXT,
       });
       return string;
@@ -155,28 +163,31 @@
         const rowId = `${path}/${i}`, before = list[i - 1];
         if (before && before.t === 'choices' && before.options.length > 1) label(`${rowId}:after`, before.options.length === 2 ? 'After either answer' : 'After any answer', indent);
         if (step.t === 'line') addLine(step, indent, rowId, answers.includes(step) ? chosen : null);
-        else if (step.t === 'choices') addChoices(step, indent);
+        else if (step.t === 'choices') addChoices(step, indent, rowId);
         else if (step.t === 'oneOf') addAlternatives(step, indent, rowId, chosen);
         else label(rowId, endingText(step), indent);
       });
     }
 
     function addLine(step, indent, rowId, chosen) {
-      const string = get(step.key);
+      const string = get(step);
+      // The recording is the speaker's. When their voice isn't known, it is one that says this string.
+      const key = step.shared && step.voice === null && string ? string.key : step.key;
       rows.push({
-        kind: 'line', rowId, key: step.key, ...texts(string), who: nameOf(step.who), indent: Math.min(indent, DEEPEST), selected: isSelected(string, [step.key]),
+        kind: 'line', rowId, key, ...texts(string), who: nameOf(step.who), indent: Math.min(indent, DEEPEST), selected: isLineSelected(step),
         chip: string && string.id === chosen ? SAME : null, note: triggerNotes.lineNote(step.key), voice: step.voice, loading: !string && isLoading,
       });
     }
 
     const conditionOf = when => (when && when.length ? wording(when, resolve) : '');
 
-    function addChoices({ id, options }, indent) {
+    /** One menu can be there several times, under lines that replace each other: its rows are told apart by where they are. */
+    function addChoices({ id, options }, indent, path) {
       if (options.length === 1) { // nothing to compare: always open
-        const [o] = options;
-        label(`${o.id}:when`, capital(conditionOf(o.when)), indent);
-        const string = addChoice(o.id, o.links, o.steps, indent, null, null);
-        addSteps(o.steps, indent, o.id, string && string.id);
+        const [o] = options, rowId = `${path}/${o.id}`;
+        label(`${rowId}:when`, capital(conditionOf(o.when)), indent);
+        const string = addChoice(rowId, o.id, o.links, o.steps, indent, null, null);
+        addSteps(o.steps, indent, rowId, string && string.id);
         return;
       }
       const branches = options.map(o => {
@@ -186,14 +197,15 @@
       });
       const openable = branches.filter(o => o.hasMore);
       rows.push({
-        kind: 'group', rowId: id, id, text: 'Marvin can answer', allOpen: openable.length > 0 && openable.every(o => o.isOpen), optionIds: openable.map(o => o.id), indent: Math.min(indent, DEEPEST),
+        kind: 'group', rowId: path, id, text: 'Marvin can answer', allOpen: openable.length > 0 && openable.every(o => o.isOpen), optionIds: openable.map(o => o.id), indent: Math.min(indent, DEEPEST),
       });
       for (const o of branches) {
-        label(`${o.id}:when`, capital(conditionOf(o.when)), indent);
+        const rowId = `${path}/${o.id}`;
+        label(`${rowId}:when`, capital(conditionOf(o.when)), indent);
         const ending = o.hasMore ? '' : o.steps.map(endingText).join('');
         const summary = o.hasMore ? (o.isOpen ? null : sizeOf(o.steps)) : ending ? ending.charAt(0).toLowerCase() + ending.slice(1) : null;
-        const string = addChoice(o.id, o.links, o.steps, indent, o.hasMore ? o.isOpen : null, summary);
-        if (o.isOpen) addSteps(o.steps, indent + 1, o.id, string && string.id);
+        const string = addChoice(rowId, o.id, o.links, o.steps, indent, o.hasMore ? o.isOpen : null, summary);
+        if (o.isOpen) addSteps(o.steps, indent + 1, rowId, string && string.id);
       }
     }
 
@@ -211,7 +223,7 @@
     }
 
     let topic = null;
-    if (conversation.topic) topic = addChoice('topic', conversation.topic, steps, 0, null, null);
+    if (conversation.topic) topic = addChoice('topic', 'topic', conversation.topic, steps, 0, null, null);
     addSteps(steps, 0, 'main', topic && topic.id);
     return { id: place.id, header: headerOf(), rows, message, needPolish: [...needPolish] };
 

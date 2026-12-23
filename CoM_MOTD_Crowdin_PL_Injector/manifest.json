@@ -17,6 +17,7 @@
         "src/vdf.js",
         "src/wav.js",
         "src/audio.js",
+        "src/sharedLines.js",
         "src/voiceIndex.js",
         "src/scriptFile.js",
         "src/speakers.js",

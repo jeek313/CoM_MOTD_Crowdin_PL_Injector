@@ -5,6 +5,8 @@ const scriptFile = require('../../CoM_MOTD_Crowdin_PL_Injector/src/scriptFile.js
 
 // What a function's body can contain. Speakers: 'self' (the character of the topic), 'other' (Marvin) or a name.
 const say = (speaker, key) => ({ t: 'say', speaker, key });
+/** A line many characters have in their own voice: B_Say(self, other, "$NAME"), or B_Say_Overlay. */
+const sayShared = (speaker, name, how = 'B_SAY') => ({ t: 'sayShared', speaker, name, how });
 /**
  * @param text  the choice's text, {constant: name} for a named one, or null when it is built at run time
  * @param topic  the topic it is added to, when that matters
@@ -86,6 +88,14 @@ function createDialogueWorld() {
           b.op(o.BE, id('AI_OUTPUT'));
           break;
         }
+        case 'sayShared': {
+          const speaker = item.speaker.toUpperCase();
+          b.op(o.PUSHVI, id(speaker));
+          b.op(o.PUSHVI, id(speaker === 'OTHER' ? 'SELF' : 'OTHER'));
+          b.op(o.PUSHV, b.literal(`$${item.name}`));
+          callFn(item.how);
+          break;
+        }
         case 'add':
           b.op(o.PUSHI, id(item.topic));
           text(item.text);
@@ -146,6 +156,8 @@ function createDialogueWorld() {
       });
     },
     variable: name => sym({ name, type: t.INT, value: [0] }),
+    /** A function's parameter that is a character: "B_TEACH.SLF". */
+    parameter: name => sym({ name, type: t.INSTANCE, parent: C_NPC }),
     /** An object the scripts create while running (var C_ITEM scene;). */
     objectVariable: name => sym({ name, type: t.INSTANCE, parent: C_ITEM }),
     constant: (name, value) => sym({ name, type: typeof value === 'number' ? t.INT : t.STRING, flags: f.CONST, value: [value] }),
@@ -187,4 +199,4 @@ function createDialogueWorld() {
   return world;
 }
 
-module.exports = { createDialogueWorld, say, add, clear, stop, call, next, iff, ret, set, count, pass };
+module.exports = { createDialogueWorld, say, sayShared, add, clear, stop, call, next, iff, ret, set, count, pass };

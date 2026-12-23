@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createDialogueWorld, say, add, clear, stop, call, next, iff, ret, set, pass } = require('./helpers/makeDialogue.js');
+const { createDialogueWorld, say, sayShared, add, clear, stop, call, next, iff, ret, set, pass } = require('./helpers/makeDialogue.js');
 const speakers = require('../CoM_MOTD_Crowdin_PL_Injector/src/speakers.js');
 const dialogueIndex = require('../CoM_MOTD_Crowdin_PL_Injector/src/dialogueIndex.js');
 
@@ -285,6 +285,17 @@ test('next() changes who "self" is until the function ends', async () => {
   assert.deepEqual(steps[2].options[0].steps.slice(0, 2).map(s => s.who.name), ['Jorn', 'Kurt']);
 });
 
+test('a line many characters share: who says it here, in which voice', async () => {
+  const steps = await stepsOf([sayShared('self', 'NoLearn'), sayShared('other', 'Marvin_Wait', 'B_SAY_OVERLAY'), sayShared('NONE_800_JORN', 'Help'), call('B_TEACH')], w => {
+    w.parameter('B_TEACH.SLF');
+    w.fn('B_TEACH', [sayShared('B_TEACH.SLF', 'NoLearn')]); // the character it is called for
+  });
+  assert.deepEqual(steps.slice(0, 4).map(s => [s.t, s.key, s.shared, s.who.name, s.voice]), [
+    ['line', 'SVM_1_NOLEARN', 'NOLEARN', 'Kurt', 1], ['line', 'SVM_15_MARVIN_WAIT', 'MARVIN_WAIT', 'Marvin', 15],
+    ['line', 'SVM_3_HELP', 'HELP', 'Jorn', 3], ['line', 'SVM_1_NOLEARN', 'NOLEARN', 'Kurt', 1],
+  ]);
+});
+
 test('choices and their options have ids that differ within a conversation', async () => {
   const steps = await stepsOf([add('A', 'FA'), add('B', 'FB')], w => {
     w.fn('FA', [clear(), add('A', 'FB')]);
@@ -508,6 +519,73 @@ test('a line after a choice that is taken away at once opens on its own, with no
   assert.deepEqual([place.id, place.kind, more.length], ['YES', 'trigger', 0]);
   assert.deepEqual(shape(index.conversation(place).steps), ['01', 'end']);
   assert.equal(index.status('DIA_Kurt_Hello_15_01'), 'conversation');
+});
+
+test('a shared line is found from any of its strings in Crowdin', async () => {
+  const index = await indexOf(w => {
+    w.topic('DIA_KURT_HELLO', { ...KURT, text: 'Ahoj', body: [...hello, sayShared('self', 'Weather')] });
+    w.fn('ZS_WATCH', [sayShared('NONE_800_JORN', 'Weather')]);
+  });
+  for (const key of ['SVM_Common_Weather', 'SVM_Weather']) assert.deepEqual(ids(index.places(key)), ['DIA_KURT_HELLO', 'ZS_WATCH'], key);
+  assert.deepEqual(ids(index.places('SVM_1_Weather')), ['DIA_KURT_HELLO']); // Kurt's voice
+  assert.deepEqual(ids(index.places('SVM_3_Weather')), ['ZS_WATCH']);       // Jorn's
+  assert.deepEqual(ids(index.places('SVM_99_Weather')), ['DIA_KURT_HELLO', 'ZS_WATCH']); // nobody's here: every place that has the line
+  assert.equal(index.status('SVM_1_Weather'), 'conversation');
+  assert.equal(index.status('SVM_3_Weather'), 'trigger');
+  assert.equal(index.status('SVM_1_Never_03_04'), 'other');
+});
+
+test('voices that say a shared line with the same words share its string', async () => {
+  const subtitles = new Map([['SVM_1_WEATHER', 'Prší.'], ['SVM_6_WEATHER', 'Prší.'], ['SVM_3_WEATHER', 'Leje.'], ['SVM_1_NEVER', 'Nic.']]);
+  const index = await indexOf(w => {
+    w.topic('DIA_KURT_HELLO', { ...KURT, text: 'Ahoj', body: [sayShared('self', 'Weather')] });
+    w.topic('DIA_JORN_HELLO', { npc: 'NONE_800_JORN', text: 'Ahoj', body: [sayShared('self', 'Weather')] });
+  }, { subtitles });
+  const [place, ...more] = index.places('SVM_6_Weather');
+  assert.deepEqual([place.id, more.length], ['DIA_KURT_HELLO', 0]);
+  assert.deepEqual(index.conversation(place).steps[0].sameWords, [1, 6]);
+});
+
+test('Marvin\'s shared line with the text of the choice; it doesn\'t name the choice\'s string', async () => {
+  const index = await indexOf(w => {
+    w.topic('DIA_KURT_HELLO', { ...KURT, text: 'Ahoj', body: [...hello, add('Počkej.', 'YES')] });
+    w.fn('YES', [sayShared('other', 'Marvin_Wait'), say('other', 'DIA_Kurt_Wait_15_01'), stop()]);
+  }, { subtitles: new Map([['SVM_15_MARVIN_WAIT', 'Počkej.'], ['DIA_KURT_WAIT_15_01', 'Tak co?']]) });
+  const { options } = index.conversation(index.places('DIA_Kurt_Wait_15_01')[0]).steps.find(s => s.t === 'choices');
+  assert.deepEqual(options[0].links, { names: ['YES_CHOICE', 'DIA_KURT_WAIT_CHOICE'], sameAsLine: 'SVM_15_MARVIN_WAIT', text: 'Počkej.' });
+});
+
+test('amounts of gold are said by a function of their own, not in the conversations that use it', async () => {
+  const index = await indexOf(w => {
+    w.parameter('B_SAY_GOLD.SLF');
+    w.fn('B_SAY_GOLD', [sayShared('B_SAY_GOLD.SLF', 'Gold_50'), sayShared('B_SAY_GOLD.SLF', 'Gold_100')]);
+    w.topic('DIA_KURT_HELLO', { ...KURT, text: 'Ahoj', body: [...hello, call('B_SAY_GOLD')] });
+  });
+  assert.deepEqual(shape(index.conversation(index.places('DIA_Kurt_Hello_15_01')[0]).steps), ['01', 'topics']);
+  assert.deepEqual(ids(index.places('SVM_Common_GOLD_100')), ['B_SAY_GOLD']);
+  assert.equal(index.status('SVM_Common_GOLD_100'), 'trigger');
+});
+
+test('a string with very many places is found without reading them all, and only once', async () => {
+  const script = (() => {
+    const w = createDialogueWorld();
+    w.npc('NONE_701_KURT', 'Kurt', 1);
+    w.constant('DIALOG_BACK', 'Zpět');
+    for (let i = 0; i < 400; i++) {
+      w.topic(`DIA_KURT_${i}`, { ...KURT, text: 'Ahoj', body: [say('self', `DIA_Kurt_${i}_01_01`), add({ constant: 'DIALOG_BACK' }, `BACK_${i}`)] });
+      w.fn(`BACK_${i}`, [clear()]);
+    }
+    return w.script();
+  })();
+  const index = await dialogueIndex.build(script, await speakers.analyze(script), { notes: NOTES });
+  let walks = 0;
+  const { walk } = script;
+  script.walk = (...args) => { walks++; return walk(...args); };
+  assert.equal(index.status('DIALOG_BACK'), 'conversation');
+  const places = index.places('DIALOG_BACK');
+  assert.equal(places.length, 400);
+  assert.ok(walks < 20, `${walks} functions read`);
+  assert.equal(index.places('DIALOG_BACK'), places);
 });
 
 test('missing, unplaced and other strings', async () => {

@@ -51,9 +51,10 @@
       const polishOnly = polishText.createPolishTextService({ fetchFn, cookieFn: () => doc.cookie, domFallbackFn: () => null });
       const strings = crowdinStrings.create({ fetchFn, cookieFn: () => doc.cookie, polish: polishOnly });
       const wait = ms => new Promise(done => root.setTimeout(done, ms));
+      const isOwn = target => target === ui.host || section.ui.owns(target);
       return dialogue.create({
         createUi: handlers => dialogueUi.create(doc, handlers),
-        createJump: onFail => lineJump.create({ doc, page: crowdinPage, bridge: lineJump.createBridge(doc), strings, wait, onFail }).jump,
+        createJump: onFail => lineJump.create({ doc, page: crowdinPage, bridge: lineJump.createBridge(doc), strings, wait, onFail, isOwn }).jump,
         strings,
         engine: playback.createPlaybackEngine(),
         hasRecording: key => !!index && index.resolve(key).length > 0,

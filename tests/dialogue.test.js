@@ -41,17 +41,19 @@ function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {}
   const idOf = key => `id:${key}`;
   const stringOf = key => ({ id: idOf(key), key, fileId: 'f1', en: `en ${key}`, cs: `cs ${key}`, status: 'approved', ...texts[key] });
   const everyKey = ['DIA_KURT_A_01_01', 'DIA_KURT_A_YES_CHOICE', 'DIA_KURT_A_YES_15_01', 'DIA_KURT_A_YES_01_02', 'DIA_KURT_A_NO_CHOICE', 'DIA_KURT_A_NO_15_01', 'DIA_KURT_A_01_09', 'DIA_KURT_B_01_01',
-    'DIA_SHARED_01_01', 'DIA_SHARED_01_02', ...SHARED.map((_, i) => `DIA_SHOP_${i + 1}_01_01`), 'DIA_LATER_CHOICE'].filter(k => !missing.includes(k));
+    'DIA_SHARED_01_01', 'DIA_SHARED_01_02', 'SVM_COMMON_BYE', ...SHARED.map((_, i) => `DIA_SHOP_${i + 1}_01_01`), 'DIA_LATER_CHOICE'].filter(k => !missing.includes(k));
   const wait = (list, value) => new Promise((resolve, reject) => { const settleIt = { resolve: () => resolve(value && value()), reject }; if (isManual) list.push(settleIt); else settleIt.resolve(); });
   const strings = {
     load: (prefixes, { force = false } = {}) => {
       calls.push(['load', ...prefixes, ...(force ? ['again'] : [])]);
-      return wait(pending, () => { for (const k of everyKey) if (prefixes.some(p => k.startsWith(p.toUpperCase()))) known.set(k, stringOf(k)); });
+      return wait(pending, () => { for (const k of everyKey) if (prefixes.some(p => (p[0] === '$' ? k.includes(p.slice(1)) : k.startsWith(p.toUpperCase())))) known.set(k, stringOf(k)); });
     },
     refresh: async id => { calls.push(['refresh', id]); },
     findCzech: async text => { calls.push(['findCzech', text]); return known.size ? [{ ...stringOf('DIA_ELSEWHERE_CHOICE'), cs: text }] : []; },
     polishOf: async id => { calls.push(['polish', id]); return `pl ${id}`; },
     get: key => known.get(key.toUpperCase()) || null,
+    cancel: () => calls.push(['cancel']),
+    getLine: line => known.get((line.shared ? `SVM_COMMON_${line.shared}` : line.key).toUpperCase()) || null,
     byId: id => [...known.values()].find(s => s.id === id) || null,
   };
   const ui = { render: (view, state) => renders.push({ view, state }), setProgress: f => calls.push(['progress', f]) };
@@ -315,6 +317,60 @@ test('a failed jump shows "Couldn\'t open this line" with a normal link to the s
   assert.equal(t.last().state.notice, null);
 });
 
+test('a jump that opened the other file but not the line: the message stays while the section follows Crowdin', async () => {
+  const t = setup();
+  await t.select('DIA_KURT_A_01_01');
+  t.handlers.onLine(t.idOf('DIA_KURT_A_01_09'));
+  await t.select('DIA_KURT_B_01_01'); // the first string of the file that was opened
+  t.fail('https://crowdin.com/x#1');
+  t.jumps[0].done('failed');
+  await t.flush();
+  assert.equal(t.last().view.id, 'DIA_KURT_B');
+  assert.match(JSON.stringify(t.last().state.notice), /Couldn't open this line/);
+  await t.select('DIA_KURT_A_01_01');
+  assert.equal(t.last().state.notice, null);
+});
+
+test('the user picks a string during a jump: the section follows at once', async () => {
+  const t = setup();
+  await t.select('DIA_KURT_A_01_01');
+  t.handlers.onLine(t.idOf('DIA_KURT_A_01_09'));
+  t.jumps[0].done('cancelled');
+  await t.flush(); // no timers: it doesn't wait for the string to arrive
+  assert.equal(t.last().state.openingId, null);
+  await t.select('DIA_KURT_B_01_01');
+  assert.equal(t.last().view.id, 'DIA_KURT_B');
+});
+
+test('closing the section drops what is waiting; opening it again loads', async () => {
+  const t = setup();
+  t.manual();
+  await t.select('DIA_KURT_A_01_01');
+  t.handlers.onVisible(false);
+  assert.deepEqual(t.calls.at(-1), ['cancel']);
+  const warn = console.warn, warned = [];
+  console.warn = (...args) => warned.push(args);
+  t.pending.splice(0).forEach(p => p.reject(new Error('cancelled')));
+  await t.flush();
+  console.warn = warn;
+  assert.deepEqual(warned, []);
+  t.handlers.onVisible(true);
+  assert.equal(t.requests().filter(c => c[0] === 'load').length, 2);
+  t.pending.splice(0).forEach(p => p.resolve());
+  await t.flush();
+  assert.equal(t.row('DIA_KURT_A_01_01').cs, 'cs DIA_KURT_A_01_01');
+  assert.equal(t.last().state.notice, null);
+});
+
+test('a line still loading when the section closes doesn\'t start playing', async () => {
+  const t = setup();
+  await t.select('DIA_KURT_A_01_01');
+  t.handlers.onPlay('DIA_KURT_A_01_01', 1);
+  t.handlers.onVisible(false);
+  await t.flush();
+  assert.equal(t.engine.playing, false);
+});
+
 test('no index: the notice with its action; then the conversation', async () => {
   const t = setup({ index: null });
   t.section.setNotice({ message: 'Set it up', actions: [{ id: 'select-files', label: 'Select files' }] });
@@ -326,6 +382,17 @@ test('no index: the notice with its action; then the conversation', async () => 
   t.section.setIndex(fakeIndex());
   await t.flush();
   assert.deepEqual([t.last().view.id, t.last().state.notice], ['DIA_KURT_A', null]);
+});
+
+test('a line many characters share: searched for by its name, and it stays in the open conversation', async () => {
+  const shared = { t: 'line', key: 'SVM_1_BYE', shared: 'BYE', voice: 1, sameWords: [1], who: KURT };
+  const conversations = [{ ...other('DIA_KURT_B', 'DIA_KURT_B_01_01'), steps: [line('DIA_KURT_B_01_01'), shared] }];
+  const s = setup({ index: { ...fakeIndex(conversations), places: key => (/_BYE$|KURT_B/i.test(key) ? [conversations[0].place] : []), status: () => 'conversation' } });
+  await s.select('DIA_KURT_B_01_01');
+  assert.deepEqual(s.calls.filter(c => c[0] === 'load').map(c => c[1]).sort(), ['$BYE', 'DIA_KURT_B']);
+  assert.equal(s.row('SVM_1_BYE').cs, 'cs SVM_COMMON_BYE');
+  await s.select('SVM_COMMON_BYE');
+  assert.equal(s.row('SVM_1_BYE').selected, true);
 });
 
 test('a string outside conversations: only a message, no requests', async () => {

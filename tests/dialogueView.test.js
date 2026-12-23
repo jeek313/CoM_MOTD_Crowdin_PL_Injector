@@ -25,7 +25,7 @@ function crowdin(table) {
 function build(steps, { table = {}, conv = {}, ...input } = {}) {
   const get = crowdin(table);
   return dialogueView.build({
-    conversation: conversation(steps, conv), status: 'conversation', get, resolve: l => resolve(l, get), polish: () => undefined, selectedId: null,
+    conversation: conversation(steps, conv), status: 'conversation', get: step => get(step.key), resolve: l => resolve(l, get), polish: () => undefined, selectedId: null,
     toggled: new Map(), places: { index: 0, count: 1 }, questTitle: () => null, ...input,
   });
 }
@@ -303,6 +303,32 @@ test('no warning when one of several spoken lines has the same words', () => {
   const table = { C_CHOICE: [1, 'Bye', 'Sbohem'], C1: [2, 'Bye', 'Nashle'], C2: [3, 'Bye', 'Sbohem'] };
   const view = build([choices(option(null, 'C_CHOICE', [oneOf([null, marvin('C1')], [null, marvin('C2')])]), option(null, 'D', [marvin('D')]))], { table, polish: () => 'Pa' });
   assert.equal(choiceRows(view)[0].warning, null);
+});
+
+test('a line many characters share is marked from any string its speaker may say', () => {
+  const shared = (voice, sameWords, who = KURT) => ({ t: 'line', key: voice === null ? 'SVM_WEATHER' : `SVM_${voice}_WEATHER`, shared: 'WEATHER', voice, sameWords, who });
+  const selected = (step, selectedKey) => build([step], { selectedKey }).rows[0].selected; // before the texts are there
+  assert.equal(selected(shared(1, [1, 6]), 'SVM_6_Weather'), true);
+  assert.equal(selected(shared(1, [1]), 'SVM_6_Weather'), false);
+  assert.equal(selected(shared(1, [1]), 'SVM_Common_Weather'), true);
+  assert.equal(selected(shared(1, [1]), 'SVM_1_Goodbye'), false);
+  assert.equal(selected(shared(null, [], null), 'SVM_16_Weather'), true);
+});
+
+test('a shared line plays in its speaker\'s voice, or in that of its string when the speaker isn\'t known', () => {
+  const string = { id: '5', key: 'SVM_16_Weather', fileId: '2', en: 'Rain', cs: 'Prší', status: 'approved' };
+  const step = { t: 'line', shared: 'WEATHER', sameWords: [] };
+  const keyOf = more => build([{ ...step, ...more }], { get: () => string }).rows[0].key;
+  assert.equal(keyOf({ key: 'SVM_31_WEATHER', voice: 31, who: KURT }), 'SVM_31_WEATHER');
+  assert.equal(keyOf({ key: 'SVM_WEATHER', voice: null, who: null }), 'SVM_16_Weather');
+});
+
+test('one menu under two alternatives: every row has an id of its own', () => {
+  const menu = () => choices(option(null, 'A_CHOICE', [marvin('A_1')], ['if you have 5 gold']), option(null, 'B_CHOICE', [marvin('B_1')]));
+  const view = build([oneOf([null, line('X_1'), menu()], [null, line('X_2'), menu()])], { toggled: new Map([['m0.0', true], ['m0.1', true]]) });
+  const rowIds = view.rows.map(r => r.rowId);
+  assert.equal(new Set(rowIds).size, rowIds.length, rowIds.join(' '));
+  assert.deepEqual(view.rows.filter(r => r.kind === 'choice').map(r => r.optionId), ['m0.0', 'm0.1', 'm0.0', 'm0.1']);
 });
 
 test('rows have ids that stay the same when a branch opens', () => {

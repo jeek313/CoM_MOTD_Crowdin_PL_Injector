@@ -31,6 +31,8 @@ string, with who speaks, what Marvin can answer, and where each answer leads.
 - *Czech wording differs from the spoken line*: Marvin's choice and the line he then says are the same in English and
   Polish, but not in Czech.
 - *Place 1 of 16*: the game uses the line in several conversations. The arrows switch between them.
+- **Lines many characters share** (`SVM_…`) show in every conversation where someone with that voice says them. A line
+  without a name can be said by any townsperson.
 - *Seemingly unused in-game*: nothing in the game's scripts leads to this line. It's a strong hint, not proof, because
   the scripts don't show everything the game does.
 

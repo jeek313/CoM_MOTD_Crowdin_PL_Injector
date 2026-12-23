@@ -53,13 +53,14 @@
       const lines = [], links = topic ? [topic] : [];
       (function walk(list) {
         for (const s of list) {
-          if (s.t === 'line') lines.push(s.key);
+          if (s.t === 'line') lines.push(s);
           for (const o of s.options || []) { if (s.t === 'choices' && o.links) links.push(o.links); walk(o.steps); }
         }
       })(steps);
       return { lines, links };
     }
 
+    const lineString = line => strings.getLine(line, current.stringId);
     const byName = links => crowdinStrings.resolve(links, strings.get);
 
     /** The Crowdin string of a choice. By its text only if there is no doubt: the selected one, one from the same file, or the only one. */
@@ -70,7 +71,7 @@
 
     const isIn = (conversation, stringId) => {
       const { lines, links } = partsOf(conversation);
-      return lines.some(k => (strings.get(k) || {}).id === stringId) || links.some(l => (resolve(l) || {}).id === stringId);
+      return lines.some(l => (strings.getLine(l, stringId) || {}).id === stringId) || links.some(l => (resolve(l) || {}).id === stringId);
     };
 
     // ---- drawing ----
@@ -80,7 +81,7 @@
       const { status, places, at, conversation, toggled, isLoaded, isLooking } = open;
       if (isLooking) return { id: null, header: null, rows: [], message: messages.dialogue.LOOKING, needPolish: [] };
       return dialogueView.build({
-        conversation, status, get: strings.get, resolve, polish: id => polish.get(id), selectedId: current.stringId, selectedKey: current.key,
+        conversation, status, get: lineString, resolve, polish: id => polish.get(id), selectedId: current.stringId, selectedKey: current.key,
         toggled, places: { index: at, count: places.length }, questTitle: index.questTitle, isLoading: !isLoaded,
       });
     }
@@ -107,17 +108,19 @@
     async function load(force) {
       const token = showGuard.next(), isCurrent = () => showGuard.isCurrent(token), shown = open;
       const { lines, links } = partsOf(shown.conversation);
-      const prefixes = crowdinStrings.prefixesFor([current.key, ...lines, ...links.flatMap(l => l.names)]);
+      const prefixes = crowdinStrings.prefixesFor([current.key, ...lines.map(l => (l.shared ? `$${l.shared}` : l.key)), ...links.flatMap(l => l.names)]);
       shown.hasFailed = false;
       try {
         await Promise.all(prefixes.map(p => strings.load([p], { force }).then(() => { if (isCurrent()) drawSoon(); })));
       } catch (err) {
+        if (!isCurrent()) return;
         console.warn(LOG, 'loading the texts of a conversation failed', err);
-        if (isCurrent()) { shown.hasFailed = true; draw(); }
+        shown.hasFailed = true;
+        draw();
         return;
       }
       if (!isCurrent()) return;
-      const known = lines.map(strings.get).find(Boolean);
+      const known = lines.filter(l => !l.shared).map(lineString).find(Boolean); // shared lines have a file of their own
       shown.fileId = known ? known.fileId : null;
       shown.isLoaded = true;
       draw();
@@ -130,7 +133,7 @@
     function askPolish(id) {
       if (polish.has(id) || asked.has(id)) return;
       asked.add(id);
-      strings.polishOf(id).then(text => { asked.delete(id); polish.set(id, text); drawSoon(); });
+      strings.polishOf(id).then(text => { asked.delete(id); polish.set(id, text); drawSoon(); }, () => asked.delete(id));
     }
 
     // ---- which conversation ----
@@ -180,6 +183,7 @@
       try {
         await strings.load(crowdinStrings.prefixesFor([key]));
       } catch (err) {
+        if (!showGuard.isCurrent(token)) return;
         console.warn(LOG, 'loading a choice failed', err);
         looking.hasFailed = true;
       }
@@ -195,7 +199,12 @@
 
     function onVisible(visible) {
       isVisible = visible;
-      if (!visible) { engine.pause(); return; }
+      if (!visible) {
+        showGuard.next();
+        strings.cancel();
+        if (playing && !playing.isLoaded) stop(); else engine.pause();
+        return;
+      }
       show(isChangedWhileHidden); // what was loaded before may have been edited since
       isChangedWhileHidden = false;
     }
@@ -226,12 +235,12 @@
       opening = id;
       draw();
       const outcome = await jump(string);
-      if (opening === id && outcome !== 'failed') await wait(ARRIVED_AFTER_MS);
+      if (opening === id && outcome !== 'failed' && outcome !== 'cancelled') await wait(ARRIVED_AFTER_MS);
       if (opening !== id) return;
       opening = null;
-      const next = deferred;
+      const next = deferred, failure = outcome === 'failed' ? problem : null;
       deferred = null;
-      if (next) change(next); else draw();
+      if (next) change(next, failure); else draw();
     }
 
     function onUiAction(id) {
@@ -282,10 +291,10 @@
 
     // ---- the editor ----
 
-    function change(next) {
+    function change(next, message = null) {
       const left = current.stringId;
       current = next;
-      problem = null;
+      problem = message;
       if (!isVisible) { isChangedWhileHidden = true; return; }
       show();
       // Most likely edited: ask for it again.

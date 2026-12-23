@@ -59,6 +59,12 @@ test('findRightPanel: both parts, or nothing', () => {
   assert.deepEqual([tabs.id, panes.className], ['right-panel-tab-list', 'tab-content']);
 });
 
+test('it tells clicks in the section from clicks in Crowdin', () => {
+  const { doc, ui, pane } = setup();
+  assert.equal(ui.owns(pane().children[0]), true); // events inside come from the element that holds the section
+  for (const target of [doc.body, doc, null]) assert.equal(ui.owns(target), false);
+});
+
 test('text is shown literally', () => {
   const { ui, rowOf } = setup();
   const nasty = '<b>&amp;\n <img src=x onerror=alert(1)>';

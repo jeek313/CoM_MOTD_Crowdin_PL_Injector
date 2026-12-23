@@ -462,6 +462,8 @@
 
     return {
       get visible() { return visible; },
+      /** Whether an event with this target, as the page sees it, happened in the section. */
+      owns: target => target === host,
 
       /** Puts the tab and pane into Crowdin's right panel, or checks that they are still there and closed when they should be. */
       mount(next) {

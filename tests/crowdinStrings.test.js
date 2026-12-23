@@ -192,9 +192,60 @@ test('prefixesFor: one per conversation', () => {
   const of = crowdinStrings.prefixesFor;
   assert.deepEqual(of(['DIA_Kurt_Q104_Jorn_701_01', 'DIA_Kurt_Q104_Jorn_15_02', 'DIA_Kurt_Q104_Jorn_Description']), ['DIA_Kurt_Q104_Jorn']);
   assert.deepEqual(of(['DIA_Kurt_Hello_Yes_15_01', 'DIA_KURT_HELLO_CHOICE', 'DIA_Albyn_Hello_15_01']), ['DIA_KURT_HELLO', 'DIA_Albyn_Hello']);
-  assert.deepEqual(of(['SVM_15_GoodVictory', 'DIALOG_BACK']), ['SVM_15_GoodVictory', 'DIALOG_BACK']);
+  assert.deepEqual(of(['SVM_15_GoodVictory', 'DIALOG_BACK']), ['$GOODVICTORY', 'DIALOG_BACK']); // $: a line many characters share
+  assert.deepEqual(of(['$GOLD_1000', '$GOLD_50', 'SVM_Common_GOLD_1000']), ['$GOLD']);
+  assert.deepEqual(of(['DIA_Mil_Give_15_01', '$DIA_MIL_GIVE_03_02']), ['DIA_Mil_Give']); // that search finds SVM_6_DIA_Mil_Give… too
   assert.deepEqual(of(['DIA_Kurt_Hello_15_01', 'DIA_Kurt_Hello2_15_01']), ['DIA_Kurt_Hello']); // the search finds both
   assert.deepEqual(of([]), []);
+});
+
+test('a shared line is searched for only in the file with such lines: its name can be any word', async () => {
+  const { strings, requests } = setup(() => answer([phrase('SVM_Common_Yes'), phrase('SVM_16_Marvin_Yes')]));
+  await strings.load(['$YES']);
+  await strings.load(['$YES']);
+  assert.deepEqual(requests.map(r => [r.fields.query, r.fields.file_id]), [['YES', '16158']]);
+});
+
+test('getLine: a shared line\'s string for its speaker; any other line\'s by its key', async () => {
+  const { strings } = setup(() => answer([phrase('SVM_16_Weather', 'a'), phrase('SVM_MaleVariant1_Weather', 'b', 'c', { id: 900 }), phrase('DIA_Kurt_Weather_15_01', 'd')]));
+  await strings.load(['WEATHER']);
+  const keyOf = (line, selectedId) => (strings.getLine(line, selectedId) || {}).key;
+  assert.equal(keyOf({ key: 'SVM_7_WEATHER', shared: 'WEATHER', voice: 7, sameWords: [7] }), 'SVM_MaleVariant1_Weather');
+  assert.equal(keyOf({ key: 'SVM_WEATHER', shared: 'WEATHER', voice: null, sameWords: [] }, '900'), 'SVM_MaleVariant1_Weather');
+  assert.equal(keyOf({ key: 'SVM_7_GOODBYE', shared: 'GOODBYE', voice: 7, sameWords: [7] }), undefined);
+  assert.equal(keyOf({ key: 'DIA_KURT_WEATHER_15_01' }), 'DIA_Kurt_Weather_15_01');
+});
+
+test('cancel: what is waiting is never requested, and can be asked for again', async () => {
+  const waiting = [];
+  const { strings, requests } = setup(() => new Promise(done => waiting.push(() => done(answer([phrase('DIA_A_01_01')])))));
+  const settleAll = async () => { for (let i = 0; i < 8; i++) { waiting.splice(0).forEach(fn => fn()); await new Promise(r => setImmediate(r)); } };
+  const prefixes = Array.from({ length: 12 }, (_, i) => `DIA_${i}`);
+  const loading = strings.load(prefixes), found = strings.findCzech('Ahoj.');
+  const outcome = Promise.allSettled([loading, found]);
+  await new Promise(r => setImmediate(r));
+  const sent = requests.length;
+  assert.ok(sent > 0 && sent < 12);
+  strings.cancel();
+  await settleAll();
+  assert.deepEqual((await outcome).map(o => o.status), ['rejected', 'rejected']);
+  assert.equal(requests.length, sent);
+  const again = strings.load(prefixes.slice(-1));
+  await settleAll();
+  await again;
+  assert.equal(requests.length, sent + 1);
+});
+
+test('cancel: a search with more pages stops after the one under way', async () => {
+  let send = null;
+  const page = n => answer(Array.from({ length: 100 }, (_, i) => phrase(`DIA_A_${n}_${i}`, 'x', 'y', { id: n * 1000 + i })));
+  const { strings, requests } = setup(() => new Promise(done => { send = () => done(page(requests.length)); }));
+  const loading = strings.load(['DIA_A']).then(() => 'loaded', () => 'cancelled');
+  await new Promise(r => setImmediate(r));
+  strings.cancel();
+  send();
+  assert.equal(await loading, 'cancelled');
+  assert.equal(requests.length, 1);
 });
 
 test('resolve: the first name that exists, else the same line, else nothing', () => {

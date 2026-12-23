@@ -32,8 +32,15 @@ function setup({ files = { 1: [['10', '11'], ['12']], 2: [['20'], ['21']] }, ope
     },
   };
   const strings = { listPage: async (params, n) => { log.push(`list ${params.file_id} ${n} ${params.filter}${params.query}`); return (perFile[params.file_id] || files[params.file_id])[n - 1]?.map(id => string(id)) || []; } };
-  const { jump } = lineJump.create({ doc: {}, page: crowdinPage, bridge, strings, wait, onFail: s => failed.push(s) });
-  return { jump, log, failed, at };
+  const listeners = new Map();
+  const doc = {
+    addEventListener: (type, fn, isCapture) => { assert.equal(isCapture, true); listeners.set(type, fn); },
+    removeEventListener: (type, fn) => { if (listeners.get(type) === fn) listeners.delete(type); },
+  };
+  const isOwn = target => target === 'ours';
+  const { jump } = lineJump.create({ doc, page: crowdinPage, bridge, strings, wait, onFail: s => failed.push(s), isOwn });
+  const input = (type, event = {}) => { const fn = listeners.get(type); if (fn) fn({ isTrusted: true, target: 'theirs', ...event }); };
+  return { jump, log, failed, at, input, listeners };
 }
 const pressed = log => log.filter(l => /^press/.test(l));
 
@@ -109,11 +116,41 @@ test('nothing worked: onFail gets the string\'s address', async () => {
   assert.deepEqual(pressed(gone.log), []);
 });
 
+test('a click while another file is opening: the rows still there from the old file are not pressed', async () => {
+  const { jump, log, at } = setup();
+  const first = jump(string('21', '2')), second = jump(string('11', '1'));
+  assert.equal(await first, 'superseded');
+  assert.match(await second, /^(row|page)$/);
+  assert.deepEqual(log.filter(l => /^(openFile|press)/.test(l)), ['openFile 2', 'openFile 1', 'press 11']);
+  assert.equal(at.file, '1');
+});
+
+for (const type of ['mousedown', 'keydown']) {
+  test(`the user does something in Crowdin (${type}): the jump gives up at once and presses nothing`, async () => {
+    const { jump, log, failed, input, listeners } = setup();
+    const jumping = jump(string('21', '2'));
+    input(type);
+    assert.equal(await jumping, 'cancelled');
+    assert.equal(listeners.size, 0);
+    for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+    assert.deepEqual([pressed(log), log.filter(l => /goPage|search/.test(l)), failed], [[], [], []]);
+  });
+}
+
+test('events the extension makes itself, or in its own sections, don\'t cancel a jump', async () => {
+  const { jump, input, listeners } = setup();
+  const jumping = jump(string('21', '2'));
+  input('mousedown', { isTrusted: false });
+  input('mousedown', { target: 'ours' });
+  assert.equal(await jumping, 'page');
+  assert.equal(listeners.size, 0);
+});
+
 test('a newer jump cancels an older one at its next step', async () => {
   const { jump, log, failed } = setup();
   const first = jump(string('21', '2'));
   const second = jump(string('11'));
-  assert.deepEqual(await Promise.all([first, second]), ['superseded', 'row']);
+  assert.deepEqual(await Promise.all([first, second]), ['superseded', 'page']); // file 2 is already opening
   assert.deepEqual(pressed(log), ['press 11']);
   assert.deepEqual(failed, []);
 });

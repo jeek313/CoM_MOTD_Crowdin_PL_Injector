@@ -6,10 +6,18 @@
   const { T, F, OP } = NS.scriptFile || require('./scriptFile.js');
   const util = NS.util || require('./util.js');
   const conditionText = NS.conditionText || require('./conditionText.js');
+  const sharedLines = NS.sharedLines || require('./sharedLines.js');
+
+  // The functions that say a line in the character's own voice: B_Say(self, other, "$WEATHER").
+  const SAY_SHARED = ['B_SAY', 'B_SAY_OVERLAY'];
+  // Says one of 28 amounts, depending on a number. Conversations are shown without it: there it would be 28 maybes.
+  const SAY_AMOUNT = 'B_SAY_GOLD';
+  /** "$WEATHER" -> "WEATHER"; null for any other text. */
+  const sharedName = text => (text && text.trim()[0] === '$' ? text.trim().slice(1).toUpperCase() : null);
 
   /**
    * One function as nested nodes. The scripts have no backward jumps, so their code reads as ifs within ifs.
-   * @returns {object[]} say {key, speaker}, add {topic, fn, text, textName}, clear {topic}, stop, call {fn},
+   * @returns {object[]} say {key, shared, speaker} (shared: a line's name when many characters have it), add {topic, fn, text, textName}, clear {topic}, stop, call {fn},
    *   next {npc}, if {at, then, else}. `text` is null for a choice whose text is built at run time.
    */
   function readFunction(script, fn) {
@@ -17,6 +25,7 @@
     const engine = new Map([['AI_OUTPUT', 'say'], ['INFO_ADDCHOICE', 'add'], ['INFO_CLEARCHOICES', 'clear'], ['AI_STOPPROCESSINFOS', 'stop']]
       .map(([name, kind]) => [id(name), kind]));
     const TRIA_NEXT = id('TRIA_NEXT'), C_INFO = id('C_INFO');
+    const saysShared = new Set(SAY_SHARED.map(id)), SAYS_AMOUNT = id(SAY_AMOUNT);
     const start = script.address(fn);
     if (!script.isFunction(fn)) return [];
 
@@ -31,7 +40,8 @@
       const before = n => code[k - n];
       if (op === OP.BL) {
         const callee = script.functionAt(arg);
-        if (callee < 0) return null;
+        if (callee < 0 || callee === SAYS_AMOUNT) return null;
+        if (saysShared.has(callee)) return lineAt(k, sharedName(constantText(before(1))));
         if (callee !== TRIA_NEXT) return { t: 'call', fn: callee };
         const npc = before(1);
         return npc && npc.op === OP.PUSHVI && script.isInstance(npc.arg) ? { t: 'next', npc: npc.arg } : null;
@@ -40,16 +50,20 @@
       const kind = engine.get(arg);
       if (kind === 'stop') return { t: 'stop' };
       if (kind === 'clear') return { t: 'clear', topic: before(1) ? before(1).arg : -1 };
-      if (kind === 'say') {
-        const key = constantText(before(1)), speaker = before(3);
-        return key && speaker && speaker.op === OP.PUSHVI ? { t: 'say', key: key.trim(), speaker: speaker.arg } : null;
-      }
+      if (kind === 'say') return lineAt(k, null);
       if (kind === 'add') {
         const answer = before(1), text = constantText(before(2));
         if (!answer || answer.op !== OP.PUSHI || !script.isFunction(answer.arg)) return null;
         return { t: 'add', topic: topicBefore(k - 2, text !== null), fn: answer.arg, text, textName: text !== null && script.isNamed(before(2).arg) ? script.name(before(2).arg) : null };
       }
       return null;
+    }
+
+    /** Lines are said with (speaker, listener, line), either way. */
+    function lineAt(k, shared) {
+      const key = constantText(code[k - 1]), speaker = code[k - 3];
+      if (!key || !speaker || speaker.op !== OP.PUSHVI || (shared === null && code[k].op === OP.BL)) return null;
+      return { t: 'say', key: shared === null ? key.trim() : `SVM_${shared}`, shared, speaker: speaker.arg };
     }
 
     /** The topic a choice is added to: pushed before the text, which may be a longer expression. */
@@ -127,13 +141,17 @@
     };
   }
 
+  // Places of a string that are read to see who says it there. "Back" has 946, which would take a second; no line has over 254.
+  const MOST_CHECKED = 300;
+
   const NO_CONDITION = [];
   const isAlways = wording => !!wording && !wording.length;
   const { both } = conditionText;
 
   /**
    * The conversation that starts with a function.
-   * @param {object} ctx  script, people (from speakers.analyze), wording(fn, at, negate), links(choice node)
+   * @param {object} ctx  script, people (from speakers.analyze), wording(fn, at, negate), links(choice node),
+   *   sameWords(name, voice): the voices that say a shared line with the same words
    * @param {number} fn
    * @param {number} npc  the character it belongs to, or -1
    * @returns {object[]} steps: line, choices, oneOf, back, topics, end
@@ -155,13 +173,17 @@
     let ids = 0;
 
     function lineOf(node, self) {
+      const { shared } = node;
       let who = node.speaker;
       if (who === OTHER || who === HERO) who = PC_HERO;
-      else if (who === SELF) {
+      else if (who === SELF || script.name(who).endsWith('.SLF')) { // or the parameter of a function called with self
         who = self;
-        if (who < 0) { const known = people.speakerOf(`${node.key}.WAV`); who = known ? script.indexOf(known.instance) : -1; }
+        if (who < 0 && !shared) { const known = people.speakerOf(`${node.key}.WAV`); who = known ? script.indexOf(known.instance) : -1; }
       }
-      return { t: 'line', key: node.key, who: people.personAt(who), voice: people.voiceAt(who) };
+      const voice = people.voiceAt(who);
+      if (!shared) return { t: 'line', key: node.key, who: people.personAt(who), voice };
+      const sameWords = ctx.sameWords ? ctx.sameWords(shared, voice) : [];
+      return { t: 'line', key: voice === null ? node.key : `SVM_${voice}_${shared}`, shared, sameWords, who: people.personAt(who), voice };
     }
 
     // While reading, a state holds the choices on offer. Every path ends in an ending: {key, steps}. Two endings with
@@ -390,17 +412,19 @@
    */
   async function build(script, people, opts) {
     // Two functions, so that nothing collected along the way (such as the subtitles) stays in memory.
-    return createIndex(script, people, await collect(script, opts));
+    return createIndex(script, people, await collect(script, people, opts));
   }
 
   /** Reads all scripts, in short slices so that the page stays responsive. */
-  async function collect(script, opts) {
+  async function collect(script, people, opts) {
     const { notes, subtitles = null } = opts;
     const { isLong, pause, longestSliceMs } = util.createPacer(opts);
 
     const id = script.indexOf;
     const [AI_OUTPUT, ADD_CHOICE, CLEAR, STOP] = ['AI_OUTPUT', 'INFO_ADDCHOICE', 'INFO_CLEARCHOICES', 'AI_STOPPROCESSINFOS'].map(id);
     const TRIA_NEXT = id('TRIA_NEXT'), OTHER = id('OTHER'), HERO = id('HERO'), RANDOM = id('HLP_RANDOM');
+    const saysShared = new Set(SAY_SHARED.map(id)), SAYS_AMOUNT = id(SAY_AMOUNT);
+    const HERO_VOICE = people.voiceAt(id('PC_HERO'));
     const C_INFO = id('C_INFO');
     const [INFO_NPC, INFO_FN, INFO_TEXT, INFO_IMPORTANT] = ['NPC', 'INFORMATION', 'DESCRIPTION', 'IMPORTANT'].map(n => id(`C_INFO.${n}`));
 
@@ -441,8 +465,9 @@
     }
 
     // 2. Functions: what each one says and offers, and which others it calls, offers or mentions.
-    const saidIn = new Map();     // line's key -> functions
+    const saidIn = new Map();     // line's key, or $NAME for a shared one -> functions
     const answers = new Map();    // function -> keys of Marvin's lines in it
+    const sharedAnswers = new Map(); // the same for his shared lines
     const choices = [];           // {parent, fn, text}; text: a symbol, or -2 when built at run time
     const refs = [], refsFrom = new Int32Array(script.count + 1); // functions mentioned by each function
     const children = [], parentOf = []; // a called or offered function, and by which
@@ -477,6 +502,15 @@
       if (!script.isFunction(fn)) continue;
       if (isLong()) await pause();
       if (ENGINE_NAME.test(script.name(fn))) start(fn);
+      const says = (key, speaker, list, answer) => {
+        const known = saidIn.get(key);
+        if (!known) saidIn.set(key, [fn]);
+        else if (!known.includes(fn)) known.push(fn);
+        kinds[fn] |= SAYS | SHOWS;
+        if (speaker !== OTHER && speaker !== HERO) return;
+        if (!list.has(fn)) list.set(fn, []);
+        list.get(fn).push(answer);
+      };
       const none = { op: 0, arg: -1 };
       let a = none, b = none, c = none; // the last three instructions, `c` the latest
       script.walk(script.address(fn), script.endOf(script.address(fn)), (op, arg, index, address) => {
@@ -486,7 +520,10 @@
         } else if (op === OP.BL) {
           const callee = script.functionAt(arg);
           if (callee === TRIA_NEXT) kinds[fn] |= SHOWS;
-          else if (callee >= 0) {
+          else if (saysShared.has(callee)) {
+            const name = sharedName(constantText(c));
+            if (name) says(`$${name}`, a.arg, sharedAnswers, `SVM_${HERO_VOICE}_${name}`);
+          } else if (callee >= 0 && callee !== SAYS_AMOUNT) {
             refs.push(callee);
             children.push(callee);
             parentOf.push(fn);
@@ -496,16 +533,7 @@
         } else if (op === OP.BE) {
           if (arg === AI_OUTPUT) {
             const text = constantText(c);
-            if (text) {
-              const key = normalize(text), known = saidIn.get(key);
-              if (!known) saidIn.set(key, [fn]);
-              else if (!known.includes(fn)) known.push(fn);
-              kinds[fn] |= SAYS | SHOWS;
-              if (a.arg === OTHER || a.arg === HERO) {
-                if (!answers.has(fn)) answers.set(fn, []);
-                answers.get(fn).push(key);
-              }
-            }
+            if (text) says(normalize(text), a.arg, answers, normalize(text));
           } else if (arg === ADD_CHOICE && c.op === OP.PUSHI && script.isFunction(c.arg)) {
             choices.push({ parent: fn, fn: c.arg, text: isConstantText(b) ? b.arg : -2 });
             children.push(c.arg);
@@ -550,9 +578,9 @@
 
     // 6. The names a choice's string can have, and Marvin's line with the same text in the game.
     /** Marvin's lines right after a choice: the branch's own, or those of the first function it calls that has any. */
-    const answersOf = (fn, depth = 3) => {
-      if (answers.has(fn) || !depth) return answers.get(fn) || [];
-      for (const f of calls.get(fn) || []) { const found = viaCalls.say[f] ? answersOf(f, depth - 1) : []; if (found.length) return found; }
+    const answersOf = (fn, list = answers, depth = 3) => {
+      if (list.has(fn) || !depth) return list.get(fn) || [];
+      for (const f of calls.get(fn) || []) { const found = viaCalls.say[f] ? answersOf(f, list, depth - 1) : []; if (found.length) return found; }
       return [];
     };
     const namedIn = new Map();  // possible key -> functions offering that choice, or topics as -1 - symbol
@@ -564,7 +592,7 @@
         else if (!known.includes(user)) known.push(user);
       }
       if (!subtitles || sameLine.has(`${fn}:${text}`)) return;
-      const line = answersOf(fn).find(key => (subtitles.get(key) || '').trim() === text.trim());
+      const line = [...answersOf(fn), ...answersOf(fn, sharedAnswers)].find(key => (subtitles.get(key) || '').trim() === text.trim());
       if (line) sameLine.set(`${fn}:${text}`, line);
     };
     const choiceNames = (fn, textName) => namesOf(textName, script.name(fn), ['_CHOICE'], answersOf(fn)[0]);
@@ -584,16 +612,27 @@
       const [key] = answersOf(fn);
       if (key) firstAnswer.set(fn, key);
     }
+    // 7. Which voices say a shared line with the same words: they have one string in Crowdin.
+    const byWords = new Map(); // name -> words -> voices
+    for (const [key, words] of subtitles || []) {
+      if (isLong()) await pause();
+      const line = key.startsWith('SVM_') ? sharedLines.parse(key) : null;
+      if (!line || typeof line.form !== 'number' || !saidIn.has(`$${line.name}`)) continue;
+      if (!byWords.has(line.name)) byWords.set(line.name, new Map());
+      const voices = byWords.get(line.name), same = words.trim();
+      if (voices.has(same)) voices.get(same).push(line.form); else voices.set(same, [line.form]);
+    }
+    const voiceGroups = new Map([...byWords].map(([name, voices]) => [name, [...voices.values()]]));
     await pause(); // before createIndex
     return {
-      topics, topicsOfFn, saidIn, choices, namedIn, sameLine, firstAnswer, kinds, viaCalls, parents,
+      topics, topicsOfFn, saidIn, choices, namedIn, sameLine, firstAnswer, voiceGroups, kinds, viaCalls, parents,
       writesTo, writes: Int32Array.from(writes),
       stats: { topics: topics.size, lines: saidIn.size, longestSliceMs: longestSliceMs() },
     };
   }
 
   function createIndex(script, people, data) {
-    const { topics, topicsOfFn, saidIn, choices, namedIn, sameLine, firstAnswer, kinds, viaCalls, parents, writesTo, writes, stats } = data;
+    const { topics, topicsOfFn, saidIn, choices, namedIn, sameLine, firstAnswer, voiceGroups, kinds, viaCalls, parents, writesTo, writes, stats } = data;
     const id = script.indexOf;
     const nameOf = symbol => (script.isNamed(symbol) ? script.name(symbol) : null);
     const isStarted = fn => (kinds[fn] & STARTED) !== 0;
@@ -626,8 +665,8 @@
     }
 
     const usersOf = key => {
-      const name = normalize(key);
-      return name ? [...new Set([...(saidIn.get(name) || []), ...(namedIn.get(name) || [])])] : [];
+      const name = normalize(key), shared = sharedLines.parse(name);
+      return [...new Set([...(saidIn.get(name) || []), ...(shared && saidIn.get(`$${shared.name}`) || []), ...(namedIn.get(name) || [])])];
     };
 
     function placesOf(users) {
@@ -644,32 +683,44 @@
       return { id: name, kind: isTopicRoot(root) ? 'topic' : 'trigger', fn: isTopicRoot(root) ? topics.get(symbol).fn : root, name };
     }
 
-    /** Whether a string is part of a conversation, as a line or as the text of a choice. */
-    function isIn(place, name) {
+    /** Whether a string is part of a conversation, as a line or as the text of a choice. `anyone`: a shared line may be another voice's. */
+    function isIn(place, name, anyone = false) {
+      const shared = sharedLines.parse(name);
       const isNamed = links => !!links && links.names.includes(name);
-      const isShown = steps => steps.some(s => (s.t === 'line' ? normalize(s.key) === name
+      const isSaid = s => (s.shared ? !!shared && s.shared === shared.name && (anyone || sharedLines.fits(shared.form, s)) : normalize(s.key) === name);
+      const isShown = steps => steps.some(s => (s.t === 'line' ? isSaid(s)
         : (s.options || []).some(o => isNamed(o.links) || isShown(o.steps))));
       const c = conversation(place);
       return isNamed(c.topic) || isShown(c.steps);
     }
 
-    /** A few scripts offer a choice and take it away at once. A line after it opens on its own instead. */
+    let latest = { name: null, places: null }; // status() and places() are asked about the same string
     function placesFor(key) {
-      const name = normalize(key), users = usersOf(key);
-      const found = placesOf(users).filter(p => isIn(p, name));
+      const name = normalize(key);
+      if (latest.name !== name) latest = { name, places: findPlaces(name) };
+      return latest.places;
+    }
+
+    /** A few scripts offer a choice and take it away at once. A line after it opens on its own instead. */
+    function findPlaces(name) {
+      const users = usersOf(name), places = placesOf(users);
+      if (places.length > MOST_CHECKED) return places;
+      let found = places.filter(p => isIn(p, name));
+      if (!found.length) found = places.filter(p => isIn(p, name, true));
       return found.length ? found : users.filter(u => !isTopicRoot(u) && isIn(placeAt(u), name)).map(placeAt);
     }
 
     function status(key) {
       const users = usersOf(key);
       if (!users.length) {
-        if (/_\d+_\d+\s*$/.test(key || '')) return 'missing';
+        if (/_\d+_\d+\s*$/.test(key || '') && !sharedLines.parse(key)) return 'missing';
         return /_(Choice|Description)\s*$/i.test(key || '') ? 'unplaced' : 'other';
       }
       const usable = users.filter(u => isTopicRoot(u) || !/UNUSED/.test(script.name(u)));
       if (!usable.length) return 'unused';
       if (usable.some(u => isTopicRoot(u) || rootsOf(u).some(isTopicRoot))) {
-        return placesFor(key).some(p => p.kind === 'topic') ? 'conversation' : 'unknown';
+        if (placesFor(key).some(p => p.kind === 'topic')) return 'conversation';
+        if (!sharedLines.parse(key)) return 'unknown'; // others say a shared line in conversations, but not in this voice
       }
       if (usable.some(isStarted)) return 'trigger';
       return usable.every(u => /^(DIA|TRIA|FINALBOARD)_/.test(script.name(u))) ? 'unused' : 'unknown';
@@ -732,6 +783,7 @@
       reaches: (fn, kind) => (kind === 'say' ? viaCalls.say : viaCalls.any)[fn] === 1,
       wording: conditionText.create({ script, people, topicOf, sources, questTitle }),
       links: node => choiceLinks(node.fn, node.text, node.textName),
+      sameWords: (name, voice) => (voice === null ? [] : (voiceGroups.get(name) || []).find(g => g.includes(voice)) || [voice]),
     };
     function choiceLinks(fn, text, textName) {
       return linksOf(namesOf(textName, script.name(fn), ['_CHOICE'], firstAnswer.get(fn)), fn, text);

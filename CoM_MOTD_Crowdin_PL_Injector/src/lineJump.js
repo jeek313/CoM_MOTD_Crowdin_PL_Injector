@@ -39,13 +39,32 @@
    * @param {{listPage: Function}} deps.strings  from crowdinStrings
    * @param {(ms: number) => Promise<void>} deps.wait
    * @param {(url: string) => void} deps.onFail  gets a normal link to the string
+   * @param {(target: object) => boolean} deps.isOwn  whether an element is the extension's
    */
-  function create({ doc, page, bridge, strings, wait, onFail }) {
+  function create({ doc, page, bridge, strings, wait, onFail, isOwn }) {
     const guard = util.createLatestGuard();
 
-    /** @returns {Promise<'row'|'page'|'search'|'failed'|'superseded'>} how the string was selected */
+    /** Calls back when the user clicks or types in Crowdin. Returns how to stop. */
+    function watchInput(onInput) {
+      const types = ['mousedown', 'keydown'];
+      const listener = e => { if (e.isTrusted && !isOwn(e.target)) onInput(); }; // a jump's own presses aren't trusted
+      for (const type of types) doc.addEventListener(type, listener, true);
+      return () => { for (const type of types) doc.removeEventListener(type, listener, true); };
+    }
+
+    /**
+     * Gives up as soon as the user does something in Crowdin: a jump can take many seconds, and must not take them
+     * away from a string they have picked themselves.
+     * @returns {Promise<'row'|'page'|'search'|'failed'|'superseded'|'cancelled'>} how the string was selected
+     */
     async function jump(string) {
       const token = guard.next();
+      let stopWatching = null;
+      const cancelled = new Promise(resolve => { stopWatching = watchInput(() => { guard.next(); resolve('cancelled'); }); });
+      try { return await Promise.race([select(string, token), cancelled]); } finally { stopWatching(); }
+    }
+
+    async function select(string, token) {
       const check = () => { if (!guard.isCurrent(token)) throw SUPERSEDED; };
       const press = () => page.pressRow(doc, string.id);
       const isOpen = () => page.openFileId(doc) === string.fileId;
@@ -99,7 +118,8 @@
       }
 
       try {
-        if (press()) return 'row';
+        // While another file opens, the rows of the one before are still there.
+        if ((page.openFileId(doc) === null || isOpen()) && press()) return 'row';
         try { if (await throughList()) return 'page'; } catch (err) { if (err === SUPERSEDED) throw err; }
         check();
         if (await throughSearch()) return 'search';

@@ -19,6 +19,10 @@ async function buildIndex() {
     file('SVM_15_MARVIN_TELLMEABOUTKINGGUARDS.WAV'),
     file('SVM_27_Q406_KESSEL_RUNAWAY_V1.WAV'),
     file('SVM_18_XGOLD_850.WAV'),
+    file('SVM_7_WEATHER.WAV'),
+    file('SVM_9_WEATHER.WAV'),
+    file('SVM_1_WEATHER.WAV'),
+    file('SVM_1_ODD.WAV'),
     file('DIA_DUP_03_01.WAV', 2),
   ])]);
   return voiceIndex.buildVoiceIndex([
@@ -51,6 +55,12 @@ test('SVM_<NAME> without a number finds the voiced variant', async () => {
   assert.deepEqual(idx.resolve('SVM_Q406_KESSEL_RUNAWAY_V1').map(e => e.voice), [27]);
 });
 
+test('SVM_MaleVariant1_<NAME> returns the voices of that variant, or every voice when none of them has it', async () => {
+  const index = await buildIndex();
+  assert.deepEqual(index.resolve('SVM_MaleVariant1_Weather').map(e => e.voice), [7, 9]);
+  assert.deepEqual(index.resolve('SVM_FemaleVariant2_Odd').map(e => e.voice), [1]);
+});
+
 test('SVM name match is exact, not a suffix', async () => {
   const idx = await buildIndex();
   assert.deepEqual(idx.resolve('SVM_Common_GOLD_850'), []);
@@ -68,7 +78,7 @@ test('first archive wins on duplicate names', async () => {
 
 test('size counts unique file names', async () => {
   const idx = await buildIndex();
-  assert.equal(idx.size, 9);
+  assert.equal(idx.size, 13);
 });
 
 test('readEntry returns the entry bytes', async () => {

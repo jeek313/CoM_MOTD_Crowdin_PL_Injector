@@ -3,8 +3,10 @@
   'use strict';
   const NS = (root.CoMPL = root.CoMPL || {});
   const polishText = NS.polishText || require('./polishText.js');
+  const sharedLines = NS.sharedLines || require('./sharedLines.js');
 
   const ENDPOINT = '/backend/phrases';
+  const SHARED_FILE_ID = 16158; // svm.d.json, with the lines many characters share
   const PAGE_SIZE = 100;
   const FRESH_MS = 5 * 60 * 1000;
   const AT_ONCE = 4; // requests of one kind
@@ -25,14 +27,20 @@
     return { id: String(p.id), key: String(p.key).trim(), fileId: String(p.file_id), en: unescapeHtml(p.text), cs: p.top_suggestion_text || '', status };
   }
 
-  /** What to search for to get all strings of some conversations: the keys without their endings, the fewest that do. */
+  /**
+   * What to search for to get all strings of some conversations: the keys without their endings, the fewest that do.
+   * A line many characters share goes by its name, marked as in the scripts: $WEATHER.
+   */
   function prefixesFor(keys) {
     const all = new Map();
     for (const key of keys) {
-      const prefix = String(key).trim().replace(CHOICE_KEY, '').replace(/(_\d+)+$/, '');
+      const shared = sharedLines.parse(key);
+      const prefix = (shared ? `$${shared.name}` : String(key).trim()).replace(CHOICE_KEY, '').replace(/(_\d+)+$/, '');
       if (prefix && !all.has(normalize(prefix))) all.set(normalize(prefix), prefix);
     }
-    return [...all].filter(([name]) => ![...all.keys()].some(other => other !== name && name.startsWith(other))).map(([, prefix]) => prefix);
+    const names = [...all.keys()];
+    const isCovered = name => names.some(other => other !== name && (name.startsWith(other) || (name[0] === '$' && name.startsWith(other, 1))));
+    return names.filter(name => !isCovered(name)).map(name => all.get(name));
   }
 
   /** The Crowdin string of a choice or topic: the first of its possible names that exists, else its spoken twin. */
@@ -42,21 +50,25 @@
     return links.sameAsLine ? get(links.sameAsLine) : null;
   }
 
-  /** Runs a few jobs at a time, the others when their turn comes. */
+  /** Runs a few jobs at a time, the others when their turn comes. `clear` rejects those still waiting. */
   function createQueue() {
     const waiting = [];
     let running = 0;
     function next() {
       while (running < AT_ONCE && waiting.length) {
         running++;
-        waiting.shift()().finally(() => { running--; next(); });
+        waiting.shift().run().finally(() => { running--; next(); });
       }
     }
-    return job => new Promise((resolve, reject) => {
-      waiting.push(async () => { try { resolve(await job()); } catch (err) { reject(err); } });
-      next();
-    });
+    return {
+      add: job => new Promise((resolve, reject) => {
+        waiting.push({ run: async () => { try { resolve(await job()); } catch (err) { reject(err); } }, reject });
+        next();
+      }),
+      clear: () => { for (const { reject } of waiting.splice(0)) reject(cancelled()); },
+    };
   }
+  const cancelled = () => new Error('cancelled');
 
   /**
    * @param {object} deps
@@ -67,16 +79,22 @@
    */
   function create({ fetchFn, cookieFn, polish, now = Date.now }) {
     const byKey = new Map(), byId = new Map();
+    const byShared = new Map();  // a shared line's name -> its strings by ID
     const loadedAt = new Map();  // prefix -> when
     const loading = new Map();   // prefix -> promise
     const czech = new Map();     // Czech text -> promise of the choices that have it
     const polishTexts = new Map(); // string's ID -> promise
     const searches = createQueue(), polishRequests = createQueue();
+    let cancels = 0;
 
     function remember(s) {
       byId.set(s.id, s);
       const known = byKey.get(normalize(s.key));
       if (!known || known.id === s.id) byKey.set(normalize(s.key), s); // a key used in two files: the first one counts
+      const shared = sharedLines.parse(s.key);
+      if (!shared) return;
+      if (!byShared.has(shared.name)) byShared.set(shared.name, new Map());
+      byShared.get(shared.name).set(s.id, s);
     }
 
     async function request(fields) {
@@ -91,18 +109,19 @@
       return Object.values(phrases).filter(p => p && p.id && p.key).map(toString);
     }
 
-    const search = (query, page, isExact = false) => searches(() => request({
-      project_id: polishText.PROJECT_ID, target_language_id: polishText.TARGET_LANGUAGE_ID, file_id: 'all', filter: 'all', custom_filter: '', query,
+    const search = (query, page, { isExact = false, fileId = 'all' } = {}) => searches.add(() => request({
+      project_id: polishText.PROJECT_ID, target_language_id: polishText.TARGET_LANGUAGE_ID, file_id: fileId, filter: 'all', custom_filter: '', query,
       search_option: 0, case_sensitive: 0, search_full_match: 0, search_strict: isExact ? 1 : 0, show_contextual_strings: 0, page, request: 1,
     }));
 
     /** Every string found, or an error: never only some of the pages. */
-    async function searchAll(query, isExact) {
-      const found = new Map();
+    async function searchAll(query, opts) {
+      const found = new Map(), before = cancels;
       for (let page = 1; ; page++) {
-        const strings = await search(query, page, isExact), before = found.size;
+        if (cancels !== before) throw cancelled();
+        const strings = await search(query, page, opts), known = found.size;
         for (const s of strings) found.set(s.id, s);
-        if (strings.length < PAGE_SIZE || found.size === before) return [...found.values()];
+        if (strings.length < PAGE_SIZE || found.size === known) return [...found.values()];
       }
     }
 
@@ -110,15 +129,27 @@
       const name = normalize(prefix);
       if (loading.has(name)) return loading.get(name);
       if (!force && loadedAt.has(name) && now() - loadedAt.get(name) < FRESH_MS) return null;
-      const work = searchAll(prefix).then(strings => {
+      const searching = prefix[0] === '$' ? searchAll(prefix.slice(1), { fileId: SHARED_FILE_ID }) : searchAll(prefix);
+      const work = searching.then(strings => {
         strings.forEach(remember);
         loadedAt.set(name, now());
-      }).finally(() => loading.delete(name));
+      }).finally(() => forget(loading, name, work));
       loading.set(name, work);
       return work;
     }
 
-    /** Rejects when Crowdin fails; what was loaded before stays. */
+    /** Unless it has been asked for again since. */
+    const forget = (map, name, work) => { if (map.get(name) === work) map.delete(name); };
+
+    /** Drops every request that hasn't been sent. What they were for can be asked for again at once. */
+    function cancel() {
+      cancels++;
+      for (const map of [loading, czech, polishTexts]) map.clear();
+      searches.clear();
+      polishRequests.clear();
+    }
+
+    /** Rejects when Crowdin fails, or after `cancel`; what was loaded before stays. */
     async function load(prefixes, { force = false } = {}) {
       await Promise.all(prefixes.map(p => loadPrefix(p, force)));
     }
@@ -130,27 +161,29 @@
 
     function findCzech(text) {
       if (!czech.has(text)) {
-        const work = searchAll(text, true).then(strings => {
+        const work = searchAll(text, { isExact: true }).then(strings => {
           strings.forEach(remember);
           return strings.filter(s => CHOICE_KEY.test(s.key) && s.cs === text);
         });
-        work.catch(() => czech.delete(text));
+        work.catch(() => forget(czech, text, work));
         czech.set(text, work);
       }
       return czech.get(text);
     }
 
+    /** Null when there is none or it can't be had; rejects only after `cancel`. */
     function polishOf(id) {
       if (!polishTexts.has(id)) {
-        polishTexts.set(id, polishRequests(async () => {
+        const work = polishRequests.add(async () => {
           let text = null;
           try {
             const result = await polish.get(id);
             if (result.source === 'api') text = result.text; // from the page it would be the open string's
           } catch (_) { /* no text */ }
-          if (text === null) polishTexts.delete(id);
+          if (text === null) forget(polishTexts, id, work);
           return text;
-        }));
+        });
+        polishTexts.set(id, work);
       }
       return polishTexts.get(id);
     }
@@ -160,7 +193,10 @@
       refresh,
       findCzech,
       polishOf,
+      cancel,
       get: key => byKey.get(normalize(key)) || null,
+      /** The string of a line from the dialogue index. `selectedId`: the string to prefer when several would do. */
+      getLine: (line, selectedId = null) => (line.shared ? sharedLines.pick([...(byShared.get(line.shared) || new Map()).values()], line, selectedId) : byKey.get(normalize(line.key)) || null),
       byId: id => byId.get(id) || null,
       /** A page of a list as Crowdin would show it, in its order. `params` are Crowdin's own request fields. */
       listPage: (params, page) => request({ ...params, page }),

@@ -65,7 +65,7 @@ A new **Dialogue** section in Crowdin's right panel shows the conversation aroun
 
 **(my call)** Cases the mockup doesn't show:
 
-- *Lines that replace each other.* In about one topic in six, the game says one line or another depending on earlier events. Listing them in a row would make one look like a reply to the other. They are grouped under "One of these, depending on the game", with "or" between them, indented one step, and the conversation then continues below. Each one shows its condition above it when we can put it in words (see "Conditions"). All of them are always shown.
+- *Lines that replace each other.* In more than one topic in five, the game says one line or another depending on earlier events. Listing them in a row would make one look like a reply to the other. They are grouped under "One of these, depending on the game", with "or" between them, indented one step, and the conversation then continues below. Each one shows its condition above it when we can put it in words (see "Conditions"). All of them are always shown.
 - *Choices within choices* indent one step per level, up to four levels. 90% of topics have at most one level.
 - *Returning menus*: when a branch leads back to choices already shown, it ends with "Back to the choices above" instead of repeating them.
 - *A string used in several places* (about 1,100 spoken lines, and shared choices such as "Teď nemám čas.") gets a "Place 1 of 16 ‹ ›" switcher in the header. Clicking such a line inside a conversation keeps that conversation open.
@@ -80,7 +80,7 @@ A new **Dialogue** section in Crowdin's right panel shows the conversation aroun
 - Going to a neighboring line takes one click, without a page reload.
 - Texts and approval marks come live from Crowdin, never from the installed game's older translation.
 - People who already use version 2.0 get this without any new setup.
-- Nothing is requested from Crowdin while the section isn't open.
+- Nothing is requested from Crowdin while the section isn't open. Closing it drops the requests that haven't been sent yet.
 
 ### Non-goals (this version)
 
@@ -103,11 +103,12 @@ Measured on the installed Steam version and the live project, 22–23 December 2
 ### Game scripts
 
 - `GOTHIC.DAT` (29.5 MB, in `KM_ScriptsCS.mod`) is in the saved copy already. It holds 8,583 dialogue topics (`C_INFO`) and 39,764 spoken-line calls covering about 38,480 different lines.
-- What matters in a function's code: `AI_Output` (a spoken line), `Info_AddChoice`, `Info_ClearChoices`, `AI_StopProcessInfos` (conversation ends), calls to other functions, and jumps. `Npc_KnowsInfo` in a topic's condition names an earlier topic.
-- 86% of the lines belong to conversations the game can start. About 3,400 look unused by the rule above. About 1,900 are cutscenes, routines, events and object use.
+- Another 2,745 calls say a line by its name: `B_Say(self, other, "$WEATHER")`. The game then plays `SVM_<voice>_WEATHER`, in the voice of whoever says it. There are 1,053 such lines, from "Come back when you have more experience" to whole talks with townsfolk.
+- What matters in a function's code: `AI_Output` (a spoken line), `B_Say` and `B_Say_Overlay` (a line by its name), `Info_AddChoice`, `Info_ClearChoices`, `AI_StopProcessInfos` (conversation ends), calls to other functions, and jumps. `Npc_KnowsInfo` in a topic's condition names an earlier topic.
+- 86% of the `AI_Output` lines belong to conversations the game can start. About 3,400 look unused by the rule above. About 1,900 are cutscenes, routines, events and object use.
 - Size of one topic with all its branches: half have up to 2 lines, 90% up to 11, 99% up to 34, the largest 131.
-- 1,366 of the 8,583 topics contain lines that replace each other.
-- About 10,000 conditions decide what is said or offered, scenes outside conversations included. The rules below put about 4,800 of them (48%) in words. Most of the rest are counters and flags set outside conversations.
+- 1,951 of the 8,583 topics contain lines that replace each other.
+- About 11,900 conditions decide what is said or offered, scenes outside conversations included. The rules below put about 5,500 of them (46%) in words. Most of the rest are counters and flags set outside conversations.
 - As built, measured in Chromium on a page of its own: reading the scripts takes 0.1 s and the speakers 0.5 s, as before. The conversations then take about 3 s in the background, never more than 50 ms at a time. In Node the index keeps about 70 MB, the scripts themselves included. The slowest conversation in the game takes about 60 ms to read, nearly all others under 10 ms.
 - `OU.BIN` (18.6 MB, same archive) holds the Czech text of every spoken line. Reading it takes about 0.1 s in Node.
 - The prototype needed 1.2 s and about 740 MB in Node to analyze everything at once. That is too much for a page. Today's parser alone runs for about 0.25 s without a break.
@@ -115,6 +116,8 @@ Measured on the installed Steam version and the live project, 22–23 December 2
 ### Linking script lines to Crowdin strings
 
 - A spoken line's name in the script is its Crowdin key, ignoring case.
+- A line said by its name has up to seven strings in Crowdin, all in one file (`svm.d.json`, ID 16158, 2,081 strings): one for each group of voices with the same words. A string is named after one of its voices (`SVM_6_Weather`, 1,256 strings), after a group (`SVM_MaleVariant1_Weather`, 779), or after everyone (`SVM_Common_Weather`, 44; two have no form at all). Which voices each of the six groups stands for isn't written anywhere. It was worked out by comparing Crowdin's Czech texts with the subtitles of each voice. With that, 6,588 of the 6,590 lines that can be compared get the string with the game's own words.
+- 302 of these strings aren't said anywhere in the scripts by a fixed name.
 - For the 6,748 fixed-text choices in reachable conversations:
 
 | The choice's text in the script | Count | Its Crowdin string |
@@ -169,6 +172,7 @@ Measured on the installed Steam version and the live project, 22–23 December 2
 | Part | Job |
 |---|---|
 | `scriptFile.js` (new) | Reads `GOTHIC.DAT` once for both speakers and dialogue. Replaces the parser in `speakers.js` with one that keeps less in memory |
+| `sharedLines.js` (new) | Lines said by name: which voices a Crowdin string stands for, and which string fits a speaker |
 | `triggerNotes.js` (new) | The descriptions above, as data |
 | `conditionText.js` (new) | Turns a script condition into words, or says that it can't |
 | `dialogueIndex.js` (new) | From the scripts: where each line is used, what starts it, and the full conversation for one place. No page or Crowdin knowledge |
@@ -179,6 +183,7 @@ Measured on the installed Steam version and the live project, 22–23 December 2
 | `lineJump.js` (new) | Selects a string in Crowdin: opens its file and list page, then presses its row |
 | `dialogue.js` (new) | Runs the section: which conversation, loading, clicks and playback |
 | `crowdinPage.js` | Gains the right panel's selectors and the row press |
+| `voiceIndex.js` | Also finds the recordings of `SVM_MaleVariant…` and `SVM_FemaleVariant…` strings, which the player said had none |
 | `main.js` | Connects them |
 
 ### Reading the scripts
@@ -195,9 +200,9 @@ A function counts as started when it is a topic, is offered as a choice, is call
 
 Outside topics, the header is a description written for that function, with the quest's Czech title from the scripts when the name has a quest code (253 titles), and the function's name below it. [triggerNotes.js](../CoM_MOTD_Crowdin_PL_Injector/src/triggerNotes.js) has them:
 
-- `functions`: 599 descriptions, one for every function outside conversations that says something. 281 of them are epilogue slides (the 19 unused ones included), described by what they show and when.
+- `functions`: 813 descriptions, one for every function outside conversations that says something. 285 of them are epilogue slides (the 19 unused ones included), described by what they show and when.
 - `lines`: 76 notes for single lines, for functions that hold several unrelated remarks and for small scenes that run inside a bigger one. The note is shown above that line.
-- `startedByLevel`: 25 functions that only the level file starts, as far as they lead to spoken lines. The extension doesn't read that file, so it takes them from this list.
+- `startedByLevel`: 96 functions that only the level file starts, as far as they lead to spoken lines. The extension doesn't read that file, so it takes them from this list.
 
 A description says what a scene is, not that the game uses it. The 19 unused slides show both their description and "Seemingly unused in-game".
 
@@ -232,9 +237,9 @@ They were written from the scripts and the Czech lines, not from playing the gam
 
 ### Showing a conversation
 
-1. The selected string's key gives its places, as a spoken line or as a choice. If a `…_Choice` or `…_Description` key isn't found, its Czech text is compared with the game's choice texts. The place is the conversation already open if it contains the line, otherwise the first.
+1. The selected string's key gives its places, as a spoken line or as a choice. If a `…_Choice` or `…_Description` key isn't found, its Czech text is compared with the game's choice texts. The place is the conversation already open if it contains the line, otherwise the first. A string of one voice, or a group of voices, gets only the places where such a voice says it. A string with more than 300 places (only "Back") gets all of them unchecked, because checking takes a second.
 2. Structure and speakers show at once, with placeholders for the texts.
-3. English, Czech and approval arrive with one request per key prefix.
+3. English, Czech and approval arrive with one request per key prefix. Lines said by name are searched for by that name in their own file, since a name like `YES` is in thousands of keys.
 4. Polish is loaded for visible rows only, at most four requests at a time.
 5. The warning needs Polish only where English matches and Czech doesn't, so only those pairs are requested for it.
 
@@ -254,12 +259,12 @@ Otherwise the choice stays unlinked. Only rule 5 depends on Crowdin's Czech text
 
 ### Selecting a line
 
-1. If the row is in the list, press it: `mousedown` on `#phrase_<id>` in the normal view; `mousedown`, `mouseup` and `click` on the row's translation cell in Side-by-Side.
+1. If the string's file is open and the row is in the list, press it: `mousedown` on `#phrase_<id>` in the normal view; `mousedown`, `mouseup` and `click` on the row's translation cell in Side-by-Side.
 2. Otherwise open the string's file if it's another one, or if the user is in "All Strings" (`crowdin.plugins.open_file.changeFile`). Find the list page by requesting Crowdin's list with the user's current filter and order, at most eight pages. Go there (`crowdin.phrases.go_page`) and press the row.
 3. If it isn't found, or step 2 fails, use Crowdin's String ID search in that file. The user's filter returns when they clear the search.
 4. If that fails too, show "Couldn't open this line" with a normal link to the string.
 
-Opening a file takes Crowdin about two seconds, a list page up to three. The clicked row is marked meanwhile, and the section ignores the strings Crowdin selects on the way. A newer click cancels an older one. The extension never touches the translation box. Unsaved text is left to Crowdin, exactly as when the user clicks another string or file.
+Opening a file takes Crowdin about two seconds, a list page up to three. The clicked row is marked meanwhile, and the section ignores the strings Crowdin selects on the way. A newer click cancels an older one, and so does any click or key press in Crowdin itself, so a slow jump never pulls the user away from what they're doing. The extension never touches the translation box. Unsaved text is left to Crowdin, exactly as when the user clicks another string or file.
 
 ### Playing
 
