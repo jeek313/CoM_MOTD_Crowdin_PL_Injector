@@ -4,6 +4,7 @@
   'use strict';
   const NS = (root.CoMPL = root.CoMPL || {});
   const { T, F, OP } = NS.scriptFile || require('./scriptFile.js');
+  const conditionText = NS.conditionText || require('./conditionText.js');
 
   /**
    * One function as nested nodes. The scripts have no backward jumps, so their code reads as ifs within ifs.
@@ -127,13 +128,7 @@
 
   const NO_CONDITION = [];
   const isAlways = wording => !!wording && !wording.length;
-  const isEither = wording => wording.some(part => typeof part === 'string' && part.includes(' or '));
-  /** Two conditions that must both hold; null when either can't be put in words, or the result could be misread. */
-  function both(a, b) {
-    if (!a || !b) return null;
-    if (!a.length || !b.length) return a.length ? a : b;
-    return isEither(a) || isEither(b) ? null : [...a, ' and ', ...b];
-  }
+  const { both } = conditionText;
 
   /**
    * The conversation that starts with a function.
@@ -193,8 +188,12 @@
         } else {
           let part;
           if (n.t === 'if') part = branch(n, state, at, last);
-          else if (at.calls.includes(n.fn)) continue; // calls itself
-          else {
+          else if (at.calls.includes(n.fn)) { skipped++; continue; } // calls itself
+          else if (!reaches(n.fn, 'say')) {
+            offerings(n.fn, state, at);
+            if (last) return { steps, end: finish(state) };
+            continue;
+          } else {
             const self = state.npc;
             part = run(nodesOf(n.fn), state, { fn: n.fn, calls: at.calls.concat(n.fn) }, last);
             state.npc = self;
@@ -204,6 +203,25 @@
         }
       }
       return { steps, end: tail ? finish(state) : null };
+    }
+
+    /**
+     * Runs a function that only changes what's on offer. Shops offer the same long menu again after each answer, so
+     * the last result is kept for each function.
+     */
+    const offered = new Map(); // function -> {from, to}: what was on offer before and after
+    let skipped = 0; // calls left out because they lead back to themselves, so a result holds only there
+    function offerings(fn, state, at) {
+      let known = offered.get(fn);
+      if (!known || known.from.length !== state.menu.length || !known.from.every((o, i) => o === state.menu[i])) {
+        const before = skipped;
+        known = { from: state.menu.slice(), to: { ...copy(state), touched: false, stopped: false } };
+        run(nodesOf(fn), known.to, { fn, calls: at.calls.concat(fn) }, false);
+        if (skipped === before) offered.set(fn, known); else offered.delete(fn);
+      }
+      state.menu = known.to.menu.slice();
+      state.touched ||= known.to.touched;
+      state.stopped ||= known.to.stopped;
     }
 
     function branch(n, state, at, tail) {
@@ -257,14 +275,15 @@
     /** After an if whose sides offer different choices: all of them, each with the condition of its side. */
     function merge(state, sides, wordingOf) {
       const [a, b] = sides.map(s => s.state);
+      const inA = new Set(a.menu.map(o => o.key)), inB = new Map(b.menu.map(o => [o.key, o]));
       const menu = [];
       for (const o of a.menu) {
-        const twin = b.menu.find(p => p.key === o.key);
+        const twin = inB.get(o.key);
         if (!twin) menu.push({ ...o, when: both(wordingOf(sides[0]), o.when) });
         else if (twin === o) menu.push(o);
         else menu.push({ ...o, when: isAlways(o.when) && isAlways(twin.when) ? NO_CONDITION : null });
       }
-      for (const o of b.menu) if (!a.menu.some(p => p.key === o.key)) menu.push({ ...o, when: both(wordingOf(sides[1]), o.when) });
+      for (const o of b.menu) if (!inA.has(o.key)) menu.push({ ...o, when: both(wordingOf(sides[1]), o.when) });
       state.menu = menu;
       state.touched = a.touched || b.touched;
       state.stopped = a.stopped && b.stopped;
@@ -338,6 +357,18 @@
   const AFTER_CUTSCENE = ['_START', '_APPLY', '_FINISH', '_END', '_STOP', '_PREPARE'];       // a cutscene object
   // Kinds of functions, as bits.
   const SAYS = 1, OFFERS = 2, SHOWS = 4, STARTED = 8;
+  // What a variable is set to, when that isn't a fixed number.
+  const NOT_FIXED = -0x80000000, AT_RANDOM = NOT_FIXED + 1;
+  const COUNTS = new Set([OP.ADDMOVI, OP.SUBMOVI, OP.MULMOVI, OP.DIVMOVI]);
+
+  /** Numbers in pairs, for looking up by key: list[from[key]] … list[from[key + 1] - 1] are the key's values. */
+  function groupBy(keys, values, size) {
+    const from = new Int32Array(size + 2), list = new Int32Array(values.length);
+    for (const key of keys) from[key + 2]++;
+    for (let i = 2; i < from.length; i++) from[i] += from[i - 1];
+    for (let k = 0; k < values.length; k++) list[from[keys[k] + 1]++] = values[k];
+    return { from, list, of: key => list.subarray(from[key], from[key + 1]) };
+  }
 
   const normalize = key => String(key || '').trim().toUpperCase();
   /** DIA_KURT_HELLO_15_01 -> DIA_KURT_HELLO */
@@ -376,7 +407,7 @@
 
     const id = script.indexOf;
     const [AI_OUTPUT, ADD_CHOICE, CLEAR, STOP] = ['AI_OUTPUT', 'INFO_ADDCHOICE', 'INFO_CLEARCHOICES', 'AI_STOPPROCESSINFOS'].map(id);
-    const TRIA_NEXT = id('TRIA_NEXT'), OTHER = id('OTHER'), HERO = id('HERO');
+    const TRIA_NEXT = id('TRIA_NEXT'), OTHER = id('OTHER'), HERO = id('HERO'), RANDOM = id('HLP_RANDOM');
     const C_INFO = id('C_INFO');
     const [INFO_NPC, INFO_FN, INFO_TEXT, INFO_IMPORTANT] = ['NPC', 'INFORMATION', 'DESCRIPTION', 'IMPORTANT'].map(n => id(`C_INFO.${n}`));
 
@@ -421,7 +452,8 @@
     const answers = new Map();    // function -> keys of Marvin's lines in it
     const choices = [];           // {parent, fn, text}; text: a symbol, or -2 when built at run time
     const refs = [], refsFrom = new Int32Array(script.count + 1); // functions mentioned by each function
-    const links = [];             // pairs: caller, called or offered function
+    const children = [], parentOf = []; // a called or offered function, and by which
+    const written = [], writes = []; // a variable, and what sets it: function, address, value
     const calls = new Map();      // function -> functions it calls, in order
     const byText = new Map(), byObject = new Map();
     const functionsNamed = (known, symbol, name, endings) => {
@@ -441,6 +473,12 @@
       }
       return [];
     };
+    const isVariable = p => p.op === OP.PUSHV && script.type(p.arg) === T.INT && !(script.flags(p.arg) & (F.CONST | F.MEMBER));
+    const fixedValue = p => {
+      if (p.op === OP.PUSHI) return p.arg;
+      if (p.op === OP.BE && p.arg === RANDOM) return AT_RANDOM;
+      return p.op === OP.PUSHV && script.type(p.arg) === T.INT && script.flags(p.arg) & F.CONST ? script.value(p.arg)[0] : NOT_FIXED;
+    };
     for (let fn = 0; fn < script.count; fn++) {
       refsFrom[fn] = refs.length;
       if (!script.isFunction(fn)) continue;
@@ -448,14 +486,17 @@
       if (ENGINE_NAME.test(script.name(fn))) start(fn);
       const none = { op: 0, arg: -1 };
       let a = none, b = none, c = none; // the last three instructions, `c` the latest
-      script.walk(script.address(fn), script.endOf(script.address(fn)), (op, arg) => {
+      script.walk(script.address(fn), script.endOf(script.address(fn)), (op, arg, index, address) => {
         const at = { op, arg };
-        if (op === OP.BL) {
+        if (op === OP.MOVI || COUNTS.has(op)) {
+          if (isVariable(c)) { written.push(c.arg); writes.push(fn, address, op === OP.MOVI ? fixedValue(b) : NOT_FIXED); }
+        } else if (op === OP.BL) {
           const callee = script.functionAt(arg);
           if (callee === TRIA_NEXT) kinds[fn] |= SHOWS;
           else if (callee >= 0) {
             refs.push(callee);
-            links.push(fn, callee);
+            children.push(callee);
+            parentOf.push(fn);
             if (!calls.has(fn)) calls.set(fn, []);
             calls.get(fn).push(callee);
           }
@@ -474,7 +515,8 @@
             }
           } else if (arg === ADD_CHOICE && c.op === OP.PUSHI && script.isFunction(c.arg)) {
             choices.push({ parent: fn, fn: c.arg, text: isConstantText(b) ? b.arg : -2 });
-            links.push(fn, c.arg);
+            children.push(c.arg);
+            parentOf.push(fn);
             kinds[fn] |= OFFERS | SHOWS;
           } else if (arg === CLEAR || arg === STOP) kinds[fn] |= SHOWS;
         } else for (const f of mentioned(at)) refs.push(f);
@@ -491,12 +533,10 @@
       for (let k = refsFrom[fn]; k < refsFrom[fn + 1]; k++) start(refs[k]);
     }
 
-    // 4. Who calls or offers each function.
-    const parentsFrom = new Int32Array(script.count + 2);
-    for (let k = 1; k < links.length; k += 2) parentsFrom[links[k] + 2]++;
-    for (let i = 2; i < parentsFrom.length; i++) parentsFrom[i] += parentsFrom[i - 1];
-    const parents = new Int32Array(links.length / 2);
-    for (let k = 0; k < links.length; k += 2) parents[parentsFrom[links[k + 1] + 1]++] = links[k];
+    // 4. Who calls or offers each function, and what sets each variable.
+    const parents = groupBy(children, parentOf, script.count);
+    if (isLong()) await pause();
+    const writesTo = groupBy(written, written.map((_, k) => k * 3), script.count);
     if (isLong()) await pause();
 
     // 5. Functions that say or show something through the ones they call.
@@ -545,13 +585,14 @@
     longestSliceMs = Math.max(longestSliceMs, now() - sliceStart);
 
     return {
-      topics, topicsOfFn, saidIn, choices, namedIn, sameLine, firstAnswer, kinds, viaCalls, parents, parentsFrom,
+      topics, topicsOfFn, saidIn, choices, namedIn, sameLine, firstAnswer, kinds, viaCalls, parents,
+      writesTo, writes: Int32Array.from(writes),
       stats: { topics: topics.size, lines: saidIn.size, longestSliceMs },
     };
   }
 
   function createIndex(script, people, data) {
-    const { topics, topicsOfFn, saidIn, choices, namedIn, sameLine, firstAnswer, kinds, viaCalls, parents, parentsFrom, stats } = data;
+    const { topics, topicsOfFn, saidIn, choices, namedIn, sameLine, firstAnswer, kinds, viaCalls, parents, writesTo, writes, stats } = data;
     const id = script.indexOf;
     const nameOf = symbol => (script.isNamed(symbol) ? script.name(symbol) : null);
     const isStarted = fn => (kinds[fn] & STARTED) !== 0;
@@ -560,7 +601,7 @@
     /** A function and everything that leads to it through calls and choices. */
     function leadingTo(fn) {
       const found = new Set([fn]);
-      for (const f of found) for (let k = parentsFrom[f]; k < parentsFrom[f + 1]; k++) found.add(parents[k]);
+      for (const f of found) for (const p of parents.of(f)) found.add(p);
       return found;
     }
 
@@ -633,14 +674,67 @@
       return usable.every(u => /^(DIA|TRIA|FINALBOARD)_/.test(script.name(u))) ? 'unused' : 'unknown';
     }
 
+    // ---- What conditions refer to ----
+
+    const choicesTo = new Map(); // function -> the choices that lead to it
+    for (const c of choices) { if (!choicesTo.has(c.fn)) choicesTo.set(c.fn, []); choicesTo.get(c.fn).push(c); }
+
+    /** Whether a function always gets to an instruction: no jump leads past it, and nothing returns before it. */
+    function alwaysReaches(fn, isIt) {
+      let past = -1, isOver = false, found = false;
+      script.walk(script.address(fn), script.endOf(script.address(fn)), (op, arg, index, at) => {
+        if (isOver) return;
+        if (isIt(op, arg, at)) { if (at >= past) isOver = found = true; }
+        else if (op === OP.RSR) isOver = true;
+        else if (op === OP.B || op === OP.BZ) past = Math.max(past, arg);
+      });
+      return found;
+    }
+
+    const topicOf = symbol => (topics.has(symbol) ? { links: topicLinks(symbol), who: people.personAt(topics.get(symbol).npc) } : null);
+
+    /** The one topic or choice that leads to a function, and whether it always does; null when there isn't exactly one. */
+    function originOf(fn, below = []) {
+      if (below.includes(fn)) return null;
+      const own = topicsOfFn.get(fn) || [], offers = choicesTo.get(fn) || [];
+      const callers = [...parents.of(fn)];
+      for (const c of offers) callers.splice(callers.indexOf(c.parent), 1);
+      const texts = new Set(offers.map(c => (c.text >= 0 ? script.value(c.text)[0] : null)));
+      const [caller, ...others] = new Set(callers);
+      if (own.length + texts.size + (callers.length ? 1 : 0) !== 1 || others.length) return null;
+      if (own.length) return { from: topicOf(own[0]), always: true };
+      if (offers.length) {
+        const { text } = offers[0];
+        return text < 0 ? null : { from: { links: choiceLinks(fn, script.value(text)[0], nameOf(text)), who: null }, always: true };
+      }
+      const above = originOf(caller, [...below, fn]);
+      return above && { from: above.from, always: above.always && alwaysReaches(caller, (op, arg) => op === OP.BL && script.functionAt(arg) === fn) };
+    }
+
+    /** Everything that sets a variable; see conditionText.create. */
+    function sources(variable) {
+      return [...writesTo.of(variable)].map(k => {
+        const fn = writes[k], address = writes[k + 1], value = writes[k + 2];
+        const origin = originOf(fn);
+        return {
+          value: value === NOT_FIXED ? null : value === AT_RANDOM ? 'random' : value,
+          from: origin && origin.from,
+          always: !!origin && origin.always && alwaysReaches(fn, (op, arg, at) => at === address),
+        };
+      });
+    }
+
     const linksOf = (names, fn, text) => ({ names, sameAsLine: sameLine.get(`${fn}:${text}`) || null, text });
     const context = {
       script,
       people,
       reaches: (fn, kind) => (kind === 'say' ? viaCalls.say : viaCalls.any)[fn] === 1,
-      wording: () => null,
-      links: node => linksOf(namesOf(node.textName, script.name(node.fn), ['_CHOICE'], firstAnswer.get(node.fn)), node.fn, node.text),
+      wording: conditionText.create({ script, people, topicOf, sources, questTitle }),
+      links: node => choiceLinks(node.fn, node.text, node.textName),
     };
+    function choiceLinks(fn, text, textName) {
+      return linksOf(namesOf(textName, script.name(fn), ['_CHOICE'], firstAnswer.get(fn)), fn, text);
+    }
 
     /** The words that open a topic, unless the character speaks first or they are built at run time. */
     function topicLinks(symbol) {

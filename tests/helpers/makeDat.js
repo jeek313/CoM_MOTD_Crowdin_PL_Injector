@@ -3,7 +3,10 @@
 
 const T = { VOID: 0, FLOAT: 1, INT: 2, STRING: 3, CLASS: 4, FUNC: 5, PROTOTYPE: 6, INSTANCE: 7 };
 const F = { CONST: 1, RETURN: 2, MEMBER: 4, EXTERNAL: 8 };
-const OP = { MOVI: 9, RSR: 60, BL: 61, BE: 62, PUSHI: 64, PUSHV: 65, PUSHVI: 67, MOVS: 70, MOVVF: 72, B: 75, BZ: 76, PUSHVV: 245 };
+const OP = {
+  LT: 7, GT: 8, MOVI: 9, OR: 11, AND: 12, LE: 15, EQ: 16, NE: 17, GE: 18, ADDMOVI: 19, NOT: 32, RSR: 60, BL: 61, BE: 62,
+  PUSHI: 64, PUSHV: 65, PUSHVI: 67, MOVS: 70, MOVVF: 72, B: 75, BZ: 76, OBJECT: 80, PUSHVV: 245,
+};
 
 // Enough of windows-1250 for the test names.
 const CP1250 = { 'ě': 0xec, 'š': 0x9a, 'ť': 0x9d, 'á': 0xe1, 'ř': 0xf8, 'í': 0xed, 'ž': 0x9e, 'č': 0xe8, 'ý': 0xfd, 'é': 0xe9, 'ů': 0xf9,

@@ -119,6 +119,11 @@ test('alternatives with choices of their own', async () => {
 });
 
 const named = { wording: (fn, at, negate) => [negate ? 'not x' : 'x'] };
+/** Each condition has its own letter, in the order they are asked for. */
+const lettered = () => {
+  const seen = [];
+  return { wording: (fn, at, negate) => { if (!seen.includes(at)) seen.push(at); return [`${negate ? 'not ' : ''}${'xyz'[seen.indexOf(at)]}`]; } };
+};
 
 test('an if around a choice puts its condition on the choice, not a group', async () => {
   const steps = await stepsOf([line('01'), iff('X', [add('Ano', 'YES')], [add('Snad', 'NO')]), add('Ne', 'NO')], w => {
@@ -131,10 +136,11 @@ test('an if around a choice puts its condition on the choice, not a group', asyn
 
 test('a choice under two ifs has both conditions, or none when one can\'t be put in words', async () => {
   const body = [iff('X', [iff('Y', [add('Ano', 'YES')])])], more = w => w.fn('YES', [stop()]);
-  assert.deepEqual((await stepsOf(body, more, named))[0].options[0].when, ['x', ' and ', 'x']);
+  assert.deepEqual((await stepsOf(body, more, lettered()))[0].options[0].when.toSorted(), [' and ', 'x', 'y']);
+  assert.deepEqual((await stepsOf(body, more, named))[0].options[0].when, ['x']); // said once
   let asked = 0;
   assert.equal((await stepsOf(body, more, { wording: () => (asked++ ? ['x'] : null) }))[0].options[0].when, null);
-  assert.equal((await stepsOf(body, more, { wording: () => ['x or y'] }))[0].options[0].when, null); // "x or y and x" can be misread
+  assert.equal((await stepsOf(body, more, { wording: (fn, at) => (asked++ % 2 ? ['x', ' or ', 'y'] : ['z']) }))[0].options[0].when, null); // "x or y and z" can be misread
 });
 
 test('a choice offered on both sides has no condition', async () => {
@@ -147,9 +153,22 @@ test('alternatives carry their conditions; the last of three only says "or"', as
   assert.deepEqual(two[0].options.map(o => o.when), [['x'], ['not x']]);
   const three = await stepsOf([iff('X', [line('01')], [iff('Y', [line('02')], [line('03')])])], undefined, named);
   assert.deepEqual(three[0].options.map(o => o.when), [['x'], ['x'], null]);
-  const nested = await stepsOf([iff('X', [iff('Y', [line('01')])])], undefined, named);
+  const nested = await stepsOf([iff('X', [iff('Y', [line('01')])])], undefined, lettered());
   assert.deepEqual(shape(nested), [{ oneOf: [['01']] }, 'topics']);
-  assert.deepEqual(nested[0].options[0].when, ['x', ' and ', 'x']);
+  assert.deepEqual(nested[0].options[0].when.toSorted(), [' and ', 'x', 'y']);
+});
+
+test('a shop\'s long menu, offered again after every answer, is read once', async () => {
+  const goods = Array.from({ length: 60 }, (_, i) => `SELL_${i}`);
+  let asked = 0;
+  const steps = await stepsOf([call('MENU')], w => {
+    w.fn('MENU', [clear(), ...goods.map(name => iff('X', [add(name, name)]))]);
+    goods.forEach((name, i) => w.fn(name, [say('other', `DIA_Kurt_Sell_15_${10 + i}`), call('MENU')]));
+  }, { wording: () => { asked++; return ['x']; } });
+  assert.equal(steps[0].options.length, 60);
+  assert.ok(steps[0].options.every(o => o.when[0] === 'x'));
+  assert.deepEqual(shape(steps[0].options[7].steps), ['17', 'back']);
+  assert.ok(asked <= 180, `${asked} conditions read for 60`);
 });
 
 test('an if without lines or choices leaves nothing behind', async () => {

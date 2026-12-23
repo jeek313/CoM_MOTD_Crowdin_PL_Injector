@@ -20,6 +20,7 @@
         "src/scriptFile.js",
         "src/speakers.js",
         "src/triggerNotes.js",
+        "src/conditionText.js",
         "src/dialogueIndex.js",
         "src/gameFolder.js",
         "src/polishText.js",

@@ -17,7 +17,10 @@ const next = npc => ({ t: 'next', npc });
 /** @param condition  a variable's name (true when it isn't 0), or emit(world) that pushes the condition */
 const iff = (condition, then, otherwise) => ({ t: 'if', condition, then, otherwise });
 const ret = () => ({ t: 'ret' });
+/** @param value  a number, or {random: n} */
 const set = (variable, value) => ({ t: 'set', variable, value });
+/** variable += 1 */
+const count = variable => ({ t: 'count', variable });
 /** Hands something to the engine: {fn: name}, {text: value} or {instance: name}. */
 const pass = what => ({ t: 'pass', what });
 
@@ -34,6 +37,7 @@ function createDialogueWorld() {
   const C_NPC = sym({ name: 'C_NPC', type: t.CLASS });
   sym({ name: 'C_NPC.NAME', type: t.STRING, flags: f.MEMBER, count: 5, parent: C_NPC });
   sym({ name: 'C_NPC.VOICE', type: t.INT, flags: f.MEMBER, parent: C_NPC });
+  sym({ name: 'C_NPC.GUILD', type: t.INT, flags: f.MEMBER, parent: C_NPC });
   const C_INFO = sym({ name: 'C_INFO', type: t.CLASS });
   sym({ name: 'C_INFO.NPC', type: t.INT, flags: f.MEMBER, parent: C_INFO });
   sym({ name: 'C_INFO.IMPORTANT', type: t.INT, flags: f.MEMBER, parent: C_INFO });
@@ -43,7 +47,8 @@ function createDialogueWorld() {
   const C_ITEM = sym({ name: 'C_ITEM', type: t.CLASS });
   sym({ name: 'C_ITEM.ON_STATE', type: t.FUNC, flags: f.MEMBER, parent: C_ITEM });
   sym({ name: 'C_ITEM.NAME', type: t.STRING, flags: f.MEMBER, parent: C_ITEM });
-  for (const name of ['AI_FUNCTION', 'AI_OUTPUT', 'INFO_ADDCHOICE', 'INFO_CLEARCHOICES', 'AI_STOPPROCESSINFOS', 'CONCATSTRINGS']) {
+  for (const name of ['AI_FUNCTION', 'AI_OUTPUT', 'INFO_ADDCHOICE', 'INFO_CLEARCHOICES', 'AI_STOPPROCESSINFOS', 'CONCATSTRINGS',
+    'NPC_KNOWSINFO', 'NPC_HASITEMS', 'NPC_ISDEAD', 'NPC_GETTRUEGUILD', 'HLP_RANDOM', 'WLD_ISTIME', 'NPC_GETDISTTOWP']) {
     sym({ name, type: t.FUNC, flags: f.CONST | f.EXTERNAL, address: 7000000 + names.size });
   }
   sym({ name: 'SELF', type: t.INSTANCE, parent: C_NPC });
@@ -91,7 +96,13 @@ function createDialogueWorld() {
         case 'stop': b.op(o.PUSHVI, id('SELF')); b.op(o.BE, id('AI_STOPPROCESSINFOS')); break;
         case 'call': callFn(item.fn); break;
         case 'next': b.op(o.PUSHVI, id(item.npc)); callFn('TRIA_NEXT'); break;
-        case 'set': b.op(o.PUSHI, item.value); b.op(o.PUSHV, id(item.variable)); b.op(o.MOVI); break;
+        case 'set':
+          b.op(o.PUSHI, item.value.random ?? item.value);
+          if (item.value.random) b.op(o.BE, id('HLP_RANDOM'));
+          b.op(o.PUSHV, id(item.variable));
+          b.op(o.MOVI);
+          break;
+        case 'count': b.op(o.PUSHI, 1); b.op(o.PUSHV, id(item.variable)); b.op(o.ADDMOVI); break;
         case 'pass':
           if (item.what.fn) b.op(o.PUSHI, fnId(item.what.fn));
           else if (item.what.instance) b.op(o.PUSHVI, id(item.what.instance));
@@ -176,4 +187,4 @@ function createDialogueWorld() {
   return world;
 }
 
-module.exports = { createDialogueWorld, say, add, clear, stop, call, next, iff, ret, set, pass };
+module.exports = { createDialogueWorld, say, add, clear, stop, call, next, iff, ret, set, count, pass };

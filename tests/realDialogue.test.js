@@ -7,6 +7,7 @@ const path = require('node:path');
 const scriptFile = require('../CoM_MOTD_Crowdin_PL_Injector/src/scriptFile.js');
 const speakers = require('../CoM_MOTD_Crowdin_PL_Injector/src/speakers.js');
 const dialogueIndex = require('../CoM_MOTD_Crowdin_PL_Injector/src/dialogueIndex.js');
+const conditionText = require('../CoM_MOTD_Crowdin_PL_Injector/src/conditionText.js');
 const triggerNotes = require('../CoM_MOTD_Crowdin_PL_Injector/src/triggerNotes.js');
 
 const DEFAULT_DIR = 'D:\\Games\\SteamLibrary\\steamapps\\common\\TheChroniclesOfMyrtana';
@@ -57,9 +58,16 @@ function gameIndex() {
   indexed ||= (async () => {
     const { script, subtitles, people } = await game();
     const texts = await subtitles();
+    const asked = new Map(); // address of each condition that was read -> whether it has words
+    const { create } = conditionText;
+    conditionText.create = deps => {
+      const wording = create(deps);
+      return (fn, at, negate) => { const words = wording(fn, at, negate); asked.set(at, asked.get(at) || !!words); return words; };
+    };
     const started = Date.now();
     const index = await dialogueIndex.build(script, people, { notes: triggerNotes, subtitles: texts });
-    return { index, script, ms: Date.now() - started, lines: spokenLines(script) };
+    conditionText.create = create;
+    return { index, script, asked, ms: Date.now() - started, lines: spokenLines(script) };
   })();
   return indexed;
 }
@@ -110,15 +118,32 @@ test('real scripts: a conversation contains the string it was opened for', { ski
   assert.deepEqual(missing, []);
 });
 
-test('real scripts: topics with lines that replace each other', { skip }, async () => {
-  const { index, script } = await gameIndex();
-  let alternatives = 0;
+test('real scripts: topics with lines that replace each other, and conditions in words', { skip }, async t => {
+  const { index, script, asked } = await gameIndex();
+  let alternatives = 0, slowest = 0;
+  const wordings = new Set();
+  const collect = steps => {
+    for (const s of steps) for (const o of s.options || []) {
+      if (o.when) wordings.add(o.when.filter(p => typeof p === 'string').join('…'));
+      collect(o.steps);
+    }
+  };
   for (let i = 0; i < script.count; i++) {
     if (!script.isInstance(i) || script.parent(i) !== script.indexOf('C_INFO')) continue;
-    const { steps } = index.conversation({ id: script.name(i), kind: 'topic', fn: topicFunction(script, i), name: script.name(i) });
+    const place = { id: script.name(i), kind: 'topic', fn: topicFunction(script, i), name: script.name(i) };
+    const started = performance.now();
+    const { steps } = index.conversation(place);
+    slowest = Math.max(slowest, performance.now() - started);
     if (some(steps, s => s.t === 'oneOf' && s.options.length > 1)) alternatives++;
+    collect(steps);
   }
   between(alternatives, 1300, 1600, 'topics with alternatives');
+  const worded = [...asked.values()].filter(Boolean).length;
+  t.diagnostic(`${worded} of ${asked.size} conditions in words; slowest conversation ${Math.round(slowest)} ms`);
+  between(asked.size, 8000, 11000, 'conditions that decide something');
+  assert.ok(worded >= 4000, `only ${worded} conditions in words`);
+  assert.ok(slowest < 500, `reading a conversation took ${Math.round(slowest)} ms`);
+  assert.deepEqual([...wordings].filter(w => /undefined|null|NaN|[A-Z]{2,}_[A-Z0-9]/.test(w)), []);
 });
 
 function topicFunction(script, topic) {
