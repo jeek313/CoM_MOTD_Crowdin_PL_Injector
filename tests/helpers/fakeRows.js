@@ -27,7 +27,7 @@ function sideBySideList(doc, rows) {
   const old = doc.getElementById('phrases');
   if (old) old.remove();
   const list = make(doc, 'ul', '', 'texts_list');
-  const title = make(doc, 'div', 'proofread-phrases-title', '', make(doc, 'div', 'phrase-left', '', make(doc, 'div', 'mini-container', '', 'Source string')), make(doc, 'div', 'phrase-right', '', make(doc, 'div', 'mini-container', '', 'Translation')));
+  const title = make(doc, 'div', 'proofread-phrases-title', '', make(doc, 'div', 'phrase-left', '', make(doc, 'div', 'mini-container', '', 'Source string')), make(doc, 'div', 'phrase-right', '', make(doc, 'div', 'mini-container proofread-phrases-header__translation', '', 'Translation')));
   const scroller = make(doc, 'div', 'proofread-phrases-inner-wysiwyg', '', title, list);
   doc.body.append(make(doc, 'div', '', 'phrases', scroller));
   const show = next => list.replaceChildren(...next.map(r => rowOf(doc, typeof r === 'object' ? r : { id: r })));

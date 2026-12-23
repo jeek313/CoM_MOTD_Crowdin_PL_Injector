@@ -26,17 +26,33 @@
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   }
 
-  /** True for a dark rgb()/rgba() colour (relative luminance below 0.5). */
+  /** A computed colour, rgb()/rgba() or color(srgb …), which browsers use for mixed colours: [r, g, b, alpha], each 0 to 1. */
+  function parseColor(css) {
+    const m = /^(rgba?|color)\(\s*(?:srgb\s+)?([\d.e-]+)[,\s]+([\d.e-]+)[,\s]+([\d.e-]+)(?:[,\s/]+([\d.e-]+))?\s*\)$/i.exec(String(css || '').trim());
+    if (!m) return null;
+    const most = m[1].toLowerCase() === 'color' ? 1 : 255;
+    return [m[2] / most, m[3] / most, m[4] / most, m[5] === undefined ? 1 : Number(m[5])];
+  }
+
+  /** True for a dark colour (relative luminance below 0.5). */
   function isDarkColor(css) {
-    const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?/i.exec(String(css || ''));
-    if (!m) return false;
-    if (m[4] !== undefined && Number(m[4]) === 0) return false;
-    const lin = c => {
-      const v = Number(c) / 255;
-      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-    };
-    const luminance = 0.2126 * lin(m[1]) + 0.7152 * lin(m[2]) + 0.0722 * lin(m[3]);
-    return luminance < 0.5;
+    const color = parseColor(css);
+    if (!color || color[3] === 0) return false;
+    const [r, g, b] = color.map(v => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5;
+  }
+
+  /**
+   * The first solid colour behind an element. A see-through one, such as a stripe or a highlight, doesn't tell the theme.
+   * @param {(node: Element) => CSSStyleDeclaration} styleOf  getComputedStyle
+   * @returns {string}  '' if there is none
+   */
+  function backgroundOf(node, styleOf) {
+    for (let n = node; n && n.nodeType === 1; n = n.parentElement) {
+      const css = styleOf(n).backgroundColor, color = parseColor(css);
+      if (color && color[3] === 1) return css;
+    }
+    return '';
   }
 
   const TEXT_STYLE = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'color'];
@@ -88,7 +104,7 @@
     };
   }
 
-  const api = { createLatestGuard, createPacer, debounce, formatTime, formatSize, isDarkColor, textStyle, markup };
+  const api = { createLatestGuard, createPacer, debounce, formatTime, formatSize, isDarkColor, backgroundOf, textStyle, markup };
   NS.util = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);

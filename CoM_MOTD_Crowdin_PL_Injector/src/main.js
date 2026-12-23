@@ -176,14 +176,7 @@
 
   // ---------- theme ----------
 
-  function backgroundOf(node) {
-    for (let n = node; n && n.nodeType === 1; n = n.parentElement) {
-      const bg = root.getComputedStyle(n).backgroundColor;
-      const transparent = !bg || bg === 'transparent' || /rgba\([^)]*,\s*0\)$/.test(bg);
-      if (!transparent) return bg;
-    }
-    return root.getComputedStyle(doc.body).backgroundColor;
-  }
+  const backgroundOf = node => util.backgroundOf(node, n => root.getComputedStyle(n));
 
   function applyTheme(node) {
     ui.setTheme(util.isDarkColor(backgroundOf(node || doc.body)) ? 'dark' : 'light');

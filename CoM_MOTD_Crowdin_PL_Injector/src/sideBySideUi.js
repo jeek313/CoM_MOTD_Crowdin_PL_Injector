@@ -25,7 +25,9 @@
     ${ROW} { position: relative; }
     ${TITLE} { display: flex; }
     ${ROW} > .phrase-left, ${ROW} > .phrase-right, ${ROW} > .com-motd-polish,
-    ${TITLE} > .phrase-left, ${TITLE} > .phrase-right, ${TITLE} > .com-motd-heading { float: none !important; width: auto !important; min-width: 0 !important; flex: 1 1 0 !important; }
+    ${TITLE} > .phrase-left, ${TITLE} > .phrase-right, ${TITLE} > .com-motd-heading { box-sizing: border-box; float: none !important; width: auto !important; min-width: 0 !important; flex: 1 1 calc((100% - 36px) / 3) !important; }
+    ${ROW} > .phrase-right { flex-direction: column; } /* the name above the translation; Crowdin has them side by side */
+    ${ROW} > .phrase-right > .com-motd-name { padding: 5px 15px 0 26px; margin-bottom: -5px; } /* in line with the text in the box */
     ${ROW} > .phrase-left, ${TITLE} > .phrase-left { order: var(--com-motd-en); }
     ${ROW} > .com-motd-polish, ${TITLE} > .com-motd-heading { order: var(--com-motd-pl); }
     ${ROW} > .phrase-right, ${TITLE} > .phrase-right { order: var(--com-motd-cs); }
@@ -43,7 +45,8 @@
     ${ROW}:hover .com-motd-play:not(:disabled), .com-motd-play.on { background: var(--com-motd-accent); color: var(--com-motd-on-accent); }
     .com-motd-play:disabled { opacity: .35; cursor: default; }
     .com-motd-name { font: 500 12px/16px Roboto, "Segoe UI", Arial, sans-serif; color: var(--com-motd-muted); overflow-wrap: anywhere; }
-    .com-motd-polish { padding: 6px 12px 6px 4px; }
+    .com-motd-polish { padding: 5px 12px 5px 4px; }
+    ${TITLE} > .com-motd-heading > * { padding-inline-start: 4px !important; }
     .com-motd-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
     ${ROW} .com-motd-text.dim { color: var(--com-motd-muted); font-style: italic; }
     .com-motd-voice, .com-motd-voices button { all: unset; box-sizing: border-box; font: 12px/18px Roboto, "Segoe UI", Arial, sans-serif; color: var(--com-motd-ink); border: 1px solid var(--com-motd-line); border-radius: 4px; padding: 0 6px; cursor: pointer; }
@@ -113,7 +116,7 @@
     writeStyle();
 
     const playHeading = el('div', 'com-motd-play-heading'), heading = el('div', 'com-motd-heading');
-    heading.append(el('div', 'mini-container', 'Polish')); // Crowdin's own class for the text of a heading
+    heading.append(el('div', '', 'Polish'));
     const drag = columnDrag.create(doc, {
       items: () => { const nodes = { en: frame.source, pl: heading, cs: frame.translation }; return order.map(id => ({ id, node: nodes[id] })); },
       onDrop(id, before) {
@@ -145,6 +148,8 @@
       if (!frame.heading) return;
       if (playHeading.parentNode !== frame.heading) frame.heading.insertBefore(playHeading, frame.heading.firstChild);
       if (heading.parentNode !== frame.heading) frame.heading.append(heading);
+      const [label] = heading.children, [alike = label] = frame.translation.children;
+      label.className = alike.className; // looks like Crowdin's own headings
       makeDraggable(frame.source, 'en');
       makeDraggable(heading, 'pl');
       makeDraggable(frame.translation, 'cs');

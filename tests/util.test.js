@@ -31,6 +31,18 @@ test('isDarkColor', () => {
   assert.equal(util.isDarkColor('rgb(30, 30, 30)'), true);
   assert.equal(util.isDarkColor('rgba(20, 22, 25, 1)'), true);
   assert.equal(util.isDarkColor('transparent'), false);
+  assert.equal(util.isDarkColor('color(srgb 0.172549 0.192157 0.223529)'), true); // how Chrome gives a mixed colour
+  assert.equal(util.isDarkColor('color(srgb 0.96 0.97 0.98)'), false);
+});
+
+test('backgroundOf: the first solid colour behind an element, past see-through ones', () => {
+  const node = (backgroundColor, parentElement = null) => ({ nodeType: 1, backgroundColor, parentElement });
+  const styleOf = n => n, body = node('rgb(33, 37, 43)');
+  for (const seeThrough of ['rgba(0, 0, 0, 0)', 'transparent', '', 'color(srgb 0.172549 0.192157 0.223529 / 0.5)', 'rgba(255, 255, 255, 0.08)', 'rgb(255 255 255 / 0)']) {
+    assert.equal(util.backgroundOf(node(seeThrough, node('rgba(0, 0, 0, 0)', body)), styleOf), 'rgb(33, 37, 43)', seeThrough);
+  }
+  for (const solid of ['rgb(1, 2, 3)', 'rgba(1, 2, 3, 1)', 'color(srgb 0.1 0.2 0.3)']) assert.equal(util.backgroundOf(node(solid, body), styleOf), solid);
+  assert.equal(util.backgroundOf(node('transparent'), styleOf), '');
 });
 
 test('debounce runs once after the last call', async () => {

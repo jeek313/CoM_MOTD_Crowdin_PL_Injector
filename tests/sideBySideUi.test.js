@@ -165,7 +165,7 @@ test('the headings have "Polish", and dragging one sets the order for list and h
   assert.deepEqual(columns(t.title), ['com-motd-play-heading', 'phrase-left', 'phrase-right', 'com-motd-heading']);
   assert.equal(t.title.querySelector('.com-motd-heading').textContent, 'Polish');
   assert.equal(t.scroller.hasAttribute('data-com-motd-side-by-side'), true);
-  assert.equal(t.title.querySelector('.com-motd-heading').children[0].className, 'mini-container'); // looks like the others
+  assert.equal(t.title.querySelector('.com-motd-heading').children[0].className, 'mini-container proofread-phrases-header__translation'); // looks like the one for translations
   drag(t, 'cs', 20);
   assert.deepEqual(orderIn(t.scroller), ['cs', 'en', 'pl']);
   assert.deepEqual(columns(t.title), ['com-motd-play-heading', 'phrase-left', 'phrase-right', 'com-motd-heading']); // nothing of Crowdin's moves in the page
