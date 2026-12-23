@@ -161,6 +161,16 @@ test('what follows the last line and says nothing doesn\'t hide the endings', as
     [{ oneOf: [['01', 'end'], ['02', 'topics']] }]);
 });
 
+test('clearing another topic\'s choices leaves this one\'s', async () => {
+  const more = w => {
+    w.topic('DIA_OTHER', { npc: 'NONE_800_JORN', text: 'Hej', body: [call('MENU')] });
+    w.fn('MENU', [add('Ano', 'YES', 'DIA_KURT'), add('Ano', 'YES', 'DIA_OTHER'), add('Ne', 'YES', 'DIA_OTHER'), add(null, 'YES', 'DIA_KURT'), clear('DIA_OTHER')]);
+    w.fn('YES', [stop()]);
+  };
+  assert.deepEqual(await shapeOf([call('MENU')], more), [{ choices: { Ano: ['end'], '?': ['end'] } }]);
+  assert.deepEqual(await shapeOf([call('MENU'), clear('DIA_KURT')], more), ['topics']);
+});
+
 test('two adds of one function with different texts are two options', async () => {
   assert.deepEqual(await shapeOf([add('Co se stalo?', 'ASK'), add('Tak co?', 'ASK')], w => w.fn('ASK', [iff('X', [line('01')], [line('03')]), stop()])),
     [{ choices: { 'Co se stalo?': [{ oneOf: [['01'], ['03']] }, 'end'], 'Tak co?': [{ oneOf: [['01'], ['03']] }, 'end'] } }]);
@@ -291,7 +301,7 @@ test('a line in a topic has one place: the topic', async () => {
   assert.deepEqual([place.id, place.kind, place.name], ['DIA_KURT_HELLO', 'topic', 'DIA_KURT_HELLO']);
   assert.equal(index.status('DIA_Kurt_Hello_01_02'), 'conversation');
   const c = index.conversation(place);
-  assert.equal(c.place, place);
+  assert.deepEqual(c.place, place);
   assert.equal(c.npc.name, 'Kurt');
   assert.equal(c.npcStarts, false);
   assert.equal(c.topic.text, 'Ahoj');
@@ -467,6 +477,18 @@ test('menus that lead to each other belong to the topic they start from, or else
   for (const key of ['L_ONE_01_01', 'L_TWO_01_01']) assert.deepEqual(ids(index.places(key)), ['DIA_KURT_HELLO'], key);
   for (const key of ['L_THREE_01_01', 'L_FOUR_01_01']) assert.deepEqual(ids(index.places(key)), ['THREE'], key);
   assert.deepEqual(ids(index.places('L_BYE_01_01')), ['DIA_KURT_HELLO', 'THREE']);
+});
+
+test('a line after a choice that is taken away at once opens on its own, with no known trigger', async () => {
+  const index = await indexOf(w => {
+    w.topic('DIA_KURT_HELLO', { ...KURT, text: 'Ahoj', body: [...hello, add('Ano', 'YES'), clear()] });
+    w.fn('YES', [say('other', 'DIA_Kurt_Yes_15_01'), stop()]);
+  });
+  assert.equal(index.status('DIA_Kurt_Yes_15_01'), 'unknown');
+  const [place, ...more] = index.places('DIA_Kurt_Yes_15_01');
+  assert.deepEqual([place.id, place.kind, more.length], ['YES', 'trigger', 0]);
+  assert.deepEqual(shape(index.conversation(place).steps), ['01', 'end']);
+  assert.equal(index.status('DIA_Kurt_Hello_15_01'), 'conversation');
 });
 
 test('missing, unplaced and other strings', async () => {

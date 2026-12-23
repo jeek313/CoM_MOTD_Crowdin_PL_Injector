@@ -7,14 +7,14 @@
 
   /**
    * One function as nested nodes. The scripts have no backward jumps, so their code reads as ifs within ifs.
-   * @returns {object[]} say {key, speaker}, add {fn, text, textName}, clear, stop, call {fn}, next {npc},
-   *   if {at, then, else}. `text` is null for a choice whose text is built at run time.
+   * @returns {object[]} say {key, speaker}, add {topic, fn, text, textName}, clear {topic}, stop, call {fn},
+   *   next {npc}, if {at, then, else}. `text` is null for a choice whose text is built at run time.
    */
   function readFunction(script, fn) {
     const id = script.indexOf;
     const engine = new Map([['AI_OUTPUT', 'say'], ['INFO_ADDCHOICE', 'add'], ['INFO_CLEARCHOICES', 'clear'], ['AI_STOPPROCESSINFOS', 'stop']]
       .map(([name, kind]) => [id(name), kind]));
-    const TRIA_NEXT = id('TRIA_NEXT');
+    const TRIA_NEXT = id('TRIA_NEXT'), C_INFO = id('C_INFO');
     const start = script.address(fn);
     if (!script.isFunction(fn)) return [];
 
@@ -36,7 +36,8 @@
       }
       if (op !== OP.BE) return null;
       const kind = engine.get(arg);
-      if (kind === 'clear' || kind === 'stop') return { t: kind };
+      if (kind === 'stop') return { t: 'stop' };
+      if (kind === 'clear') return { t: 'clear', topic: before(1) ? before(1).arg : -1 };
       if (kind === 'say') {
         const key = constantText(before(1)), speaker = before(3);
         return key && speaker && speaker.op === OP.PUSHVI ? { t: 'say', key: key.trim(), speaker: speaker.arg } : null;
@@ -44,9 +45,19 @@
       if (kind === 'add') {
         const answer = before(1), text = constantText(before(2));
         if (!answer || answer.op !== OP.PUSHI || !script.isFunction(answer.arg)) return null;
-        return { t: 'add', fn: answer.arg, text, textName: text !== null && script.isNamed(before(2).arg) ? script.name(before(2).arg) : null };
+        return { t: 'add', topic: topicBefore(k - 2, text !== null), fn: answer.arg, text, textName: text !== null && script.isNamed(before(2).arg) ? script.name(before(2).arg) : null };
       }
       return null;
+    }
+
+    /** The topic a choice is added to: pushed before the text, which may be a longer expression. */
+    function topicBefore(k, isPlain) {
+      if (isPlain) return code[k - 1] ? code[k - 1].arg : -1;
+      for (let i = k - 1; i >= 0 && k - i < 40; i--) {
+        const { op, arg } = code[i];
+        if ((op === OP.PUSHI || op === OP.PUSHVI) && arg >= 0 && arg < script.count && script.isInstance(arg) && script.parent(arg) === C_INFO) return arg;
+      }
+      return -1;
     }
 
     function read(from, to) {
@@ -115,6 +126,7 @@
   }
 
   const NO_CONDITION = [];
+  const isAlways = wording => !!wording && !wording.length;
   const isEither = wording => wording.some(part => typeof part === 'string' && part.includes(' or '));
   /** Two conditions that must both hold; null when either can't be put in words, or the result could be misread. */
   function both(a, b) {
@@ -160,6 +172,10 @@
     // one key are the same: the same menu, whether shown in full or as "back".
     const optionKey = node => `${node.fn}:${node.text === null ? '' : `=${node.text}`}`;
     const copy = state => ({ ...state, menu: state.menu.slice() });
+    /** The game clears only the named topic's choices. Helpers shared by several topics add to and clear each of them. */
+    const cleared = (menu, topic) => menu
+      .map(o => (o.topics.some(t => t === topic || t < 0) ? { ...o, topics: o.topics.filter(t => t !== topic && t >= 0) } : o))
+      .filter(o => o.topics.length);
 
     function run(allNodes, state, at, tail) {
       const nodes = allNodes.filter(matters), steps = [];
@@ -168,10 +184,11 @@
         if (n.t === 'say') steps.push(lineOf(n, state.npc));
         else if (n.t === 'stop') state.stopped = true;
         else if (n.t === 'next') state.npc = n.npc;
-        else if (n.t === 'clear') { state.menu = []; state.touched = true; }
+        else if (n.t === 'clear') { state.menu = cleared(state.menu, n.topic); state.touched = true; }
         else if (n.t === 'add') {
-          const key = optionKey(n);
-          if (!state.menu.some(o => o.key === key)) state.menu.push({ key, node: n, when: NO_CONDITION });
+          const key = optionKey(n), known = state.menu.findIndex(o => o.key === key);
+          if (known < 0) state.menu.push({ key, node: n, topics: [n.topic], when: NO_CONDITION });
+          else if (!state.menu[known].topics.includes(n.topic)) state.menu[known] = { ...state.menu[known], topics: [...state.menu[known].topics, n.topic] };
           state.touched = true;
         } else {
           let part;
@@ -244,8 +261,8 @@
       for (const o of a.menu) {
         const twin = b.menu.find(p => p.key === o.key);
         if (!twin) menu.push({ ...o, when: both(wordingOf(sides[0]), o.when) });
-        else if (twin === o || (!(o.when && o.when.length === 0) && !(twin.when && twin.when.length === 0))) menu.push(twin === o ? o : { ...o, when: null });
-        else menu.push({ ...o, when: o.when && o.when.length === 0 && twin.when && twin.when.length === 0 ? NO_CONDITION : null });
+        else if (twin === o) menu.push(o);
+        else menu.push({ ...o, when: isAlways(o.when) && isAlways(twin.when) ? NO_CONDITION : null });
       }
       for (const o of b.menu) if (!a.menu.some(p => p.key === o.key)) menu.push({ ...o, when: both(wordingOf(sides[1]), o.when) });
       state.menu = menu;
@@ -577,10 +594,28 @@
       const used = [...roots].filter(r => isTopicRoot(r) || isStarted(r));
       return (used.length ? used : [...roots])
         .sort((x, y) => (isTopicRoot(x) !== isTopicRoot(y) ? x - y : Math.abs(x) - Math.abs(y))) // topics first
-        .map(r => {
-          const symbol = isTopicRoot(r) ? -1 - r : r, name = script.name(symbol);
-          return { id: name, kind: isTopicRoot(r) ? 'topic' : 'trigger', fn: isTopicRoot(r) ? topics.get(symbol).fn : r, name };
-        });
+        .map(placeAt);
+    }
+
+    function placeAt(root) {
+      const symbol = isTopicRoot(root) ? -1 - root : root, name = script.name(symbol);
+      return { id: name, kind: isTopicRoot(root) ? 'topic' : 'trigger', fn: isTopicRoot(root) ? topics.get(symbol).fn : root, name };
+    }
+
+    /** Whether a string is part of a conversation, as a line or as the text of a choice. */
+    function isIn(place, name) {
+      const isNamed = links => !!links && links.names.includes(name);
+      const isShown = steps => steps.some(s => (s.t === 'line' ? normalize(s.key) === name
+        : (s.options || []).some(o => isNamed(o.links) || isShown(o.steps))));
+      const c = conversation(place);
+      return isNamed(c.topic) || isShown(c.steps);
+    }
+
+    /** A few scripts offer a choice and take it away at once. A line after it opens on its own instead. */
+    function placesFor(key) {
+      const name = normalize(key), users = usersOf(key);
+      const found = placesOf(users).filter(p => isIn(p, name));
+      return found.length ? found : users.filter(u => !isTopicRoot(u) && isIn(placeAt(u), name)).map(placeAt);
     }
 
     function status(key) {
@@ -591,7 +626,9 @@
       }
       const usable = users.filter(u => isTopicRoot(u) || !/UNUSED/.test(script.name(u)));
       if (!usable.length) return 'unused';
-      if (usable.some(u => isTopicRoot(u) || rootsOf(u).some(isTopicRoot))) return 'conversation';
+      if (usable.some(u => isTopicRoot(u) || rootsOf(u).some(isTopicRoot))) {
+        return placesFor(key).some(p => p.kind === 'topic') ? 'conversation' : 'unknown';
+      }
       if (usable.some(isStarted)) return 'trigger';
       return usable.every(u => /^(DIA|TRIA|FINALBOARD)_/.test(script.name(u))) ? 'unused' : 'unknown';
     }
@@ -613,7 +650,18 @@
       return linksOf(names, t.fn, script.value(t.text)[0]);
     }
 
+    const recent = new Map(); // the last few conversations read, by place
     function conversation(place) {
+      const known = recent.get(place.id);
+      if (known && known.place.kind === place.kind) return known;
+      const read = readConversation(place);
+      recent.delete(place.id);
+      recent.set(place.id, read);
+      if (recent.size > 40) recent.delete(recent.keys().next().value);
+      return read;
+    }
+
+    function readConversation(place) {
       const symbol = place.kind === 'topic' ? id(place.id) : -1;
       const t = topics.get(symbol);
       return {
@@ -641,7 +689,7 @@
 
     return {
       status,
-      places: key => placesOf(usersOf(key)),
+      places: placesFor,
       conversation,
       placeByText,
       questTitle,

@@ -5,9 +5,12 @@ const scriptFile = require('../../CoM_MOTD_Crowdin_PL_Injector/src/scriptFile.js
 
 // What a function's body can contain. Speakers: 'self' (the character of the topic), 'other' (Marvin) or a name.
 const say = (speaker, key) => ({ t: 'say', speaker, key });
-/** @param text  the choice's text, {constant: name} for a named one, or null when it is built at run time */
-const add = (text, fn) => ({ t: 'add', text, fn });
-const clear = () => ({ t: 'clear' });
+/**
+ * @param text  the choice's text, {constant: name} for a named one, or null when it is built at run time
+ * @param topic  the topic it is added to, when that matters
+ */
+const add = (text, fn, topic = 'C_INFO') => ({ t: 'add', text, fn, topic });
+const clear = (topic = 'C_INFO') => ({ t: 'clear', topic });
 const stop = () => ({ t: 'stop' });
 const call = fn => ({ t: 'call', fn });
 const next = npc => ({ t: 'next', npc });
@@ -79,12 +82,12 @@ function createDialogueWorld() {
           break;
         }
         case 'add':
-          b.op(o.PUSHI, id('C_INFO'));
+          b.op(o.PUSHI, id(item.topic));
           text(item.text);
           b.op(o.PUSHI, fnId(item.fn));
           b.op(o.BE, id('INFO_ADDCHOICE'));
           break;
-        case 'clear': b.op(o.PUSHI, id('C_INFO')); b.op(o.BE, id('INFO_CLEARCHOICES')); break;
+        case 'clear': b.op(o.PUSHI, id(item.topic)); b.op(o.BE, id('INFO_CLEARCHOICES')); break;
         case 'stop': b.op(o.PUSHVI, id('SELF')); b.op(o.BE, id('AI_STOPPROCESSINFOS')); break;
         case 'call': callFn(item.fn); break;
         case 'next': b.op(o.PUSHVI, id(item.npc)); callFn('TRIA_NEXT'); break;

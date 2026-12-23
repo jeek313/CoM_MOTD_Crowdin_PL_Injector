@@ -106,7 +106,7 @@ test('real scripts: a conversation contains the string it was opened for', { ski
   const names = (links, key) => !!links && links.names.includes(key);
   const shows = (c, key) => names(c.topic, key) || some(c.steps, s =>
     (s.t === 'line' && s.key.toUpperCase() === key) || (s.t === 'choices' && s.options.some(o => names(o.links, key))));
-  const missing = [...lines.keys()].filter((_, i) => i % 5 === 0).filter(key => !index.places(key).every(p => shows(index.conversation(p), key)));
+  const missing = [...lines.keys()].filter(key => !index.places(key).every(p => shows(index.conversation(p), key)));
   assert.deepEqual(missing, []);
 });
 
