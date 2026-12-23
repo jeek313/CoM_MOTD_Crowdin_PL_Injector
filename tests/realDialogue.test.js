@@ -94,7 +94,7 @@ const some = (steps, test) => steps.some(s => test(s) || (s.options || []).some(
 test('real scripts: the index covers every line', { skip }, async t => {
   const { index, ms, lines } = await gameIndex();
   t.diagnostic(`dialogue index: ${ms} ms, longest slice ${Math.round(index.stats.longestSliceMs)} ms`);
-  assert.ok(ms < 3000, `build took ${ms} ms`);
+  assert.ok(ms < 15000, `build took ${ms} ms`); // 1 to 1.4 s on an idle computer, 5 s on a busy one
   assert.equal(index.stats.topics, 8583);
   between(index.stats.lines, 38000, 39500, 'lines');
   const count = { conversation: 0, trigger: 0, unused: 0, unknown: 0 };
