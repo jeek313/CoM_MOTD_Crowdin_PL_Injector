@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const vm = require('node:vm');
 const { makeVdf } = require('./helpers/makeVdf.js');
 const vdf = require('../CoM_MOTD_Crowdin_PL_Injector/src/vdf.js');
 
@@ -47,4 +48,20 @@ test('readEntryBytes returns exactly the entry data', async () => {
   ])]);
   const { files } = await vdf.readArchiveIndex(blob);
   assert.deepEqual([...new Uint8Array(await vdf.readEntryBytes(blob, files[1]))], [4, 5, 6]);
+});
+
+// In Firefox, the data of a file the user has picked in the page belongs to the page, and an extension may not take parts of it.
+test('data that belongs to another world is copied into this one', async () => {
+  const theirs = vm.runInNewContext('ArrayBuffer');
+  const fileOf = bytes => ({ slice: (from, to) => ({ arrayBuffer: async () => { const buf = new theirs(to - from); new Uint8Array(buf).set(bytes.subarray(from, to)); return buf; } }) });
+  const archive = makeVdf([{ name: 'A.WAV', data: new Uint8Array([9, 8, 7]) }]), file = fileOf(archive);
+  const { files } = await vdf.readArchiveIndex(file);
+  const bytes = await vdf.readEntryBytes(file, files[0]);
+  assert.equal(bytes instanceof theirs, false);
+  assert.deepEqual([bytes instanceof ArrayBuffer, [...new Uint8Array(bytes)]], [true, [9, 8, 7]]);
+});
+
+test('data of this world isn\'t copied', async () => {
+  const mine = new ArrayBuffer(3);
+  assert.equal(await vdf.readEntryBytes({ slice: () => ({ arrayBuffer: async () => mine }) }, { offset: 0, size: 3 }), mine);
 });

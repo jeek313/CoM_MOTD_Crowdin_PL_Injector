@@ -59,11 +59,23 @@
     return entries;
   }
 
+  /**
+   * A part of a file, as data that belongs to the extension. In Firefox a file picked in the page belongs to the page,
+   * and so does its data: taking parts of that ("subarray") fails with "Permission denied", and reading it is slow.
+   */
+  async function read(blob, from, to) {
+    const buf = await blob.slice(from, to).arrayBuffer();
+    if (buf instanceof ArrayBuffer) return buf;
+    const own = new Uint8Array(buf.byteLength);
+    own.set(new Uint8Array(buf));
+    return own.buffer;
+  }
+
   /** @param {Blob} blob */
   async function readArchiveIndex(blob) {
-    const header = parseHeader(await blob.slice(0, HEADER_SIZE).arrayBuffer());
+    const header = parseHeader(await read(blob, 0, HEADER_SIZE));
     const tableEnd = header.rootOffset + header.numEntries * ENTRY_SIZE;
-    const table = await blob.slice(header.rootOffset, tableEnd).arrayBuffer();
+    const table = await read(blob, header.rootOffset, tableEnd);
     const files = parseEntries(table, header.numEntries)
       .filter(e => !e.isDir)
       .map(({ name, offset, size }) => ({ name, offset, size }));
@@ -75,7 +87,7 @@
    * @param {{offset: number, size: number}} entry
    */
   function readEntryBytes(blob, entry) {
-    return blob.slice(entry.offset, entry.offset + entry.size).arrayBuffer();
+    return read(blob, entry.offset, entry.offset + entry.size);
   }
 
   const api = { HEADER_SIZE, ENTRY_SIZE, parseHeader, parseEntries, readArchiveIndex, readEntryBytes };
