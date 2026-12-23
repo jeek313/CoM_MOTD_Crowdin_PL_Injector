@@ -21,7 +21,8 @@ const TOPIC = {
 const other = (name, ...keys) => ({ place: place(name), npc: KURT, npcStarts: true, topic: null, steps: keys.map(k => line(k)) });
 const SHARED = Array.from({ length: 6 }, (_, i) => other(`DIA_SHOP_${i + 1}`, `DIA_SHOP_${i + 1}_01_01`, 'DIA_SHARED_01_01', 'DIA_SHARED_01_02'));
 
-function fakeIndex(conversations = [TOPIC, ...SHARED, other('DIA_KURT_B', 'DIA_KURT_B_01_01')]) {
+/** @param rows  lists of conversations that follow each other */
+function fakeIndex(conversations = [TOPIC, ...SHARED, other('DIA_KURT_B', 'DIA_KURT_B_01_01')], rows = []) {
   const linesOf = steps => steps.flatMap(s => (s.t === 'line' ? [s.key] : s.options.flatMap(o => [...o.links.names, ...linesOf(o.steps)])));
   const places = key => conversations.filter(c => linesOf(c.steps).includes(key.toUpperCase())).map(c => c.place);
   return {
@@ -30,6 +31,11 @@ function fakeIndex(conversations = [TOPIC, ...SHARED, other('DIA_KURT_B', 'DIA_K
     conversation: p => conversations.find(c => c.place.id === p.id),
     placeByText: text => (text === 'Teď ne.' ? [TOPIC.place] : []),
     questTitle: () => null,
+    siblings: p => {
+      const row = rows.find(r => r.some(c => c.place.id === p.id)) || [], at = row.findIndex(c => c.place.id === p.id);
+      const placeAt = i => (row[i] ? row[i].place : null);
+      return row.length > 1 ? { previous: placeAt(at - 1), next: placeAt(at + 1) } : null;
+    },
   };
 }
 
@@ -41,7 +47,7 @@ function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {}
   const idOf = key => `id:${key}`;
   const stringOf = key => ({ id: idOf(key), key, fileId: 'f1', en: `en ${key}`, cs: `cs ${key}`, status: 'approved', ...texts[key] });
   const everyKey = ['DIA_KURT_A_01_01', 'DIA_KURT_A_YES_CHOICE', 'DIA_KURT_A_YES_15_01', 'DIA_KURT_A_YES_01_02', 'DIA_KURT_A_NO_CHOICE', 'DIA_KURT_A_NO_15_01', 'DIA_KURT_A_01_09', 'DIA_KURT_B_01_01',
-    'DIA_SHARED_01_01', 'DIA_SHARED_01_02', 'SVM_COMMON_BYE', ...SHARED.map((_, i) => `DIA_SHOP_${i + 1}_01_01`), 'DIA_LATER_CHOICE'].filter(k => !missing.includes(k));
+    'DIA_SHARED_01_01', 'DIA_SHARED_01_02', 'SVM_COMMON_BYE', ...SHARED.map((_, i) => `DIA_SHOP_${i + 1}_01_01`), 'DIA_LATER_CHOICE', 'DIA_KURT_C_DESCRIPTION', 'DIA_KURT_C_15_01', 'DIA_KURT_D_01_02'].filter(k => !missing.includes(k));
   const wait = (list, value) => new Promise((resolve, reject) => { const settleIt = { resolve: () => resolve(value && value()), reject }; if (isManual) list.push(settleIt); else settleIt.resolve(); });
   const strings = {
     load: (prefixes, { force = false } = {}) => {
@@ -270,6 +276,169 @@ test('percentages follow the string just left, as the marks do', async () => {
   t.known.set('DIA_KURT_A_01_01', { ...t.known.get('DIA_KURT_A_01_01'), status: 'translated' });
   await t.timers();
   assert.equal(pair(t.last().state.progress), '100% · 85%');
+});
+
+// ---- The character's previous and next conversation ----
+
+const BYE = { t: 'line', key: 'SVM_1_BYE', shared: 'BYE', voice: 1, sameWords: [1], who: KURT };
+const B = other('DIA_KURT_B', 'DIA_KURT_B_01_01');
+const C = { ...other('DIA_KURT_C', 'DIA_KURT_C_15_01'), npcStarts: false, topic: links('Co je nového?', 'DIA_KURT_C_DESCRIPTION') };
+const D = { ...other('DIA_KURT_D'), steps: [BYE, line('DIA_KURT_D_01_02')] };
+const E = { ...other('DIA_KURT_E'), steps: [BYE] };
+const inARow = (...row) => fakeIndex([...new Set([TOPIC, ...SHARED, B, ...row])], [row]);
+const SVM = { SVM_COMMON_BYE: { fileId: 'svm' } };
+
+test('a neighbour shows its opening words, or its first spoken line', async () => {
+  const t = setup({ index: inARow(TOPIC, B, C) });
+  t.manual();
+  const words = () => { const { previous, next } = t.last().state.neighbours; return [previous && previous.text, next && next.text]; };
+  await t.select('DIA_KURT_B_01_01');
+  assert.deepEqual(words(), [null, 'Co je nového?']); // the game's words, until Crowdin's are there
+  while (t.pending.length) { t.pending.splice(0).forEach(p => p.resolve()); await t.flush(); }
+  assert.deepEqual(words(), ['cs DIA_KURT_A_01_01', 'cs DIA_KURT_C_DESCRIPTION']);
+  assert.deepEqual([pair(t.last().state.neighbours.previous.progress), pair(t.last().state.neighbours.next.progress)], ['100% · 100%', '100% · 100%']);
+  await t.select('DIA_KURT_A_01_01');
+  assert.equal(t.last().state.neighbours.previous, null);
+
+  const untranslated = setup({ index: inARow(B, C), texts: { DIA_KURT_C_DESCRIPTION: { cs: '', status: 'untranslated' } } });
+  await untranslated.select('DIA_KURT_B_01_01');
+  assert.equal(untranslated.last().state.neighbours.next.text, 'Co je nového?');
+  const alone = setup();
+  await alone.select('DIA_KURT_B_01_01');
+  assert.equal(alone.last().state.neighbours, null);
+});
+
+test('neighbours load after the conversation itself, and a failure only leaves out their percentages', async () => {
+  const t = setup({ index: inARow(TOPIC, B, C) });
+  const loads = () => t.requests().filter(c => c[0] === 'load').map(c => c[1]);
+  const progress = () => { const { previous, next } = t.last().state.neighbours; return [previous.progress, next.progress]; };
+  t.manual();
+  await t.select('DIA_KURT_B_01_01');
+  assert.deepEqual(loads(), ['DIA_KURT_B']);
+  t.pending.splice(0).forEach(p => p.resolve());
+  await t.flush();
+  assert.deepEqual(loads(), ['DIA_KURT_B', 'DIA_KURT_A', 'DIA_KURT_C']);
+  assert.deepEqual(progress(), [undefined, undefined]);
+  const [first, second] = t.pending.splice(0);
+  first.reject(new Error('500'));
+  second.resolve();
+  await t.flush();
+  assert.equal(progress()[0], null);
+  assert.equal(pair(progress()[1]), '100% · 100%');
+  assert.equal(t.last().state.notice, null);
+});
+
+test('the conversation fails: its neighbours aren\'t asked for, and have no percentages', async () => {
+  const t = setup({ index: inARow(B, C) }), warn = console.warn;
+  t.manual();
+  console.warn = () => {};
+  await t.select('DIA_KURT_B_01_01');
+  t.pending.splice(0).forEach(p => p.reject(new Error('500')));
+  await t.flush();
+  console.warn = warn;
+  assert.deepEqual([t.requests().length, t.last().state.neighbours.next.progress], [1, null]);
+  t.handlers.onAction(t.last().state.notice.actions[0].id);
+  while (t.pending.length) { t.pending.splice(0).forEach(p => p.resolve()); await t.flush(); }
+  assert.equal(pair(t.last().state.neighbours.next.progress), '100% · 100%');
+});
+
+test('Next shows that conversation and opens its first line in Crowdin', async () => {
+  const t = setup({ index: inARow(TOPIC, B, C) });
+  await t.select('DIA_KURT_B_01_01');
+  t.handlers.onNeighbour(1);
+  assert.equal(t.last().view.id, 'DIA_KURT_C'); // at once
+  await t.flush();
+  assert.deepEqual(t.jumps.map(j => j.string.key), ['DIA_KURT_C_DESCRIPTION']);
+  assert.equal(t.last().state.openingId, 'id:DIA_KURT_C_DESCRIPTION');
+  t.jumps[0].done('row');
+  await t.select('DIA_KURT_C_DESCRIPTION');
+  assert.deepEqual([t.last().view.id, t.last().state.openingId, t.last().state.neighbours.next], ['DIA_KURT_C', null, null]);
+  t.handlers.onNeighbour(1); // there is none
+  t.handlers.onNeighbour(-1);
+  await t.flush();
+  assert.deepEqual([t.last().view.id, t.jumps.at(-1).string.key], ['DIA_KURT_B', 'DIA_KURT_B_01_01']);
+});
+
+test('the first line is not one that many characters share, unless there is nothing else', async () => {
+  for (const [next, key] of [[D, 'DIA_KURT_D_01_02'], [E, 'SVM_COMMON_BYE']]) {
+    const t = setup({ index: inARow(B, next), texts: SVM });
+    await t.select('DIA_KURT_B_01_01');
+    t.handlers.onNeighbour(1);
+    await t.flush();
+    assert.deepEqual(t.jumps.map(j => j.string.key), [key]);
+  }
+});
+
+test('Next twice quickly: two further, and only the last one\'s line is opened', async () => {
+  const t = setup({ index: inARow(TOPIC, B, C) });
+  t.manual();
+  await t.select('DIA_KURT_A_01_01');
+  t.handlers.onNeighbour(1);
+  t.handlers.onNeighbour(1);
+  assert.equal(t.last().view.id, 'DIA_KURT_C');
+  while (t.pending.length) { t.pending.splice(0).forEach(p => p.resolve()); await t.flush(); }
+  assert.deepEqual([t.last().view.id, ...t.jumps.map(j => j.string.key)], ['DIA_KURT_C', 'DIA_KURT_C_DESCRIPTION']);
+});
+
+test('Next again while the last line is being opened: that line doesn\'t bring its conversation back', async () => {
+  const t = setup({ index: inARow(TOPIC, B, C), texts: { DIA_KURT_C_DESCRIPTION: { fileId: 'f2' }, DIA_KURT_C_15_01: { fileId: 'f2' } } });
+  t.manual();
+  const load = async () => { while (t.pending.length) { t.pending.splice(0).forEach(p => p.resolve()); await t.flush(); } };
+  await t.select('DIA_KURT_A_01_01');
+  t.pending.splice(0).forEach(p => p.resolve());
+  await t.flush();
+  t.handlers.onNeighbour(1);
+  await load();
+  assert.equal(t.jumps.length, 1);
+  t.handlers.onNeighbour(1);
+  await t.select('DIA_KURT_B_01_01'); // arrives after all
+  assert.equal(t.last().view.id, 'DIA_KURT_C');
+  await load();
+  assert.deepEqual(t.jumps.map(j => j.string.key), ['DIA_KURT_B_01_01', 'DIA_KURT_C_DESCRIPTION']);
+  t.jumps[0].done('superseded');
+  t.jumps[1].done('page');
+  await t.select('DIA_KURT_C_DESCRIPTION');
+  await t.timers();
+  assert.deepEqual([t.last().view.id, t.last().state.openingId], ['DIA_KURT_C', null]);
+});
+
+test('the user picks a string while the next conversation loads: the section follows, and nothing is opened', async () => {
+  const t = setup({ index: inARow(B, C) });
+  t.manual();
+  await t.select('DIA_KURT_B_01_01');
+  t.handlers.onNeighbour(1);
+  await t.select('DIA_KURT_A_01_01');
+  while (t.pending.length) { t.pending.splice(0).forEach(p => p.resolve()); await t.flush(); }
+  assert.deepEqual([t.last().view.id, t.jumps.length], ['DIA_KURT_A', 0]);
+});
+
+test('the first line can\'t be opened: the conversation stays, with the message', async () => {
+  const t = setup({ index: inARow(B, C) });
+  await t.select('DIA_KURT_B_01_01');
+  t.handlers.onNeighbour(1);
+  await t.flush();
+  await t.select('DIA_SHOP_1_01_01'); // the first string of the file that was opened
+  t.fail('https://crowdin.com/x#1');
+  t.jumps[0].done('failed');
+  await t.flush();
+  assert.equal(t.last().view.id, 'DIA_KURT_C');
+  assert.match(JSON.stringify(t.last().state.notice), /Couldn't open this line/);
+  await t.select('DIA_SHOP_2_01_01');
+  assert.deepEqual([t.last().view.id, t.last().state.notice], ['DIA_SHOP_2', null]);
+});
+
+test('nothing more is requested once the section is closed, and nothing is opened', async () => {
+  const t = setup({ index: inARow(TOPIC, B, C) });
+  t.manual();
+  await t.select('DIA_KURT_B_01_01');
+  t.handlers.onNeighbour(1);
+  t.handlers.onVisible(false);
+  const asked = t.requests().length;
+  while (t.pending.length) { t.pending.splice(0).forEach(p => p.reject(new Error('cancelled'))); await t.flush(); }
+  assert.deepEqual([t.requests().length, t.jumps.length], [asked, 0]);
+  t.handlers.onVisible(true); // back to where Crowdin is
+  await t.flush();
+  assert.equal(t.last().view.id, 'DIA_KURT_B');
 });
 
 test('a shared line opens at the conversation already shown, else at place 1; ‹ › switches', async () => {

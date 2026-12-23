@@ -239,3 +239,37 @@ test('real scripts: a topic\'s text, and choices inside the conversation', { ski
   assert.equal(c.steps.filter(s => s.t === 'choices').length, 2);
   assert.equal(index.questTitle('SQ116'), 'Zlatá horečka');
 });
+
+test('real scripts: every character\'s conversations in a row, from the first to the last', { skip }, async t => {
+  const { index, script } = await gameIndex(), C_INFO = script.indexOf('C_INFO');
+  const at = name => ({ id: name, kind: 'topic', fn: -1, name });
+  const slowest = { ms: 0 };
+  const siblings = place => { const t0 = performance.now(), found = index.siblings(place), ms = performance.now() - t0; if (ms > slowest.ms) Object.assign(slowest, { ms, name: place.id }); return found; };
+  /** All conversations of a character, from any of them. */
+  const rowOf = name => {
+    let first = at(name);
+    for (let s = siblings(first); s && s.previous; s = siblings(first)) first = s.previous;
+    const row = [first.id];
+    for (let s = siblings(first); s && s.next; s = siblings(s.next)) row.push(s.next.id);
+    return row;
+  };
+  const kurt = rowOf('DIA_KURT_Q104_JORN');
+  assert.deepEqual([kurt.length, kurt[0], kurt.at(-1)], [27, 'DIA_KURT_Q103_HELLO', 'DIA_KURT_AMBIENT']);
+  assert.equal(new Set(kurt).size, 27);
+  assert.equal(rowOf('DIA_RUPERT_CITY').length, 30); // seven of them belong to his other script name
+
+  let people = 0, conversations = 0; // of characters who have at least two, all but their last
+  for (let i = 0; i < script.count; i++) {
+    if (!script.isInstance(i) || script.parent(i) !== C_INFO) continue;
+    const s = siblings(at(script.name(i)));
+    if (!s || !s.next) continue;
+    const { previous: back } = siblings(s.next) || {};
+    if (!back || back.id !== script.name(i)) continue; // without a line itself
+    if (!s.previous) people++;
+    conversations++;
+  }
+  t.diagnostic(`${people} characters with ${conversations + people} conversations; the slowest look took ${Math.round(slowest.ms)} ms (${slowest.name})`);
+  between(people, 670, 730, 'characters with several conversations');
+  between(conversations + people, 5700, 6000, 'their conversations');
+  assert.ok(slowest.ms < 1000, `${slowest.name} took ${slowest.ms} ms`);
+});

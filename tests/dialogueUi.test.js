@@ -39,7 +39,7 @@ function setup({ doc = fakeDom(), isOpen = true } = {}) {
   doc.heightOf = el => (/^(row|lab)\b/.test(el.className) ? 20 : el.className === 'hdr' ? 26 : null);
   doc.isPositioned = el => el.className === 'conv';
   const calls = [];
-  const handlers = Object.fromEntries(['onLine', 'onPlay', 'onToggle', 'onToggleAll', 'onPlace', 'onVisible', 'onRowsShown', 'onAction'].map(name => [name, (...args) => calls.push([name, ...args])]));
+  const handlers = Object.fromEntries(['onLine', 'onPlay', 'onToggle', 'onToggleAll', 'onPlace', 'onNeighbour', 'onVisible', 'onRowsShown', 'onAction'].map(name => [name, (...args) => calls.push([name, ...args])]));
   const ui = dialogueUi.create(doc, handlers);
   const panel = crowdinPanel(doc);
   ui.mount(panel);
@@ -244,6 +244,30 @@ test('percentages at the title: "100% · 96%", in words in the tooltip; "…" un
   assert.deepEqual(colours(at({ words: 5, translatedWords: 0, approvedWords: 0, translated: 0, approved: 0 })), ['zero', 'zero']);
   assert.equal(at(undefined).textContent, '…');
   assert.equal(at(null), null);
+});
+
+test('previous and next dialogue below the conversation: percentages and opening words', () => {
+  const { ui, q, all, calls } = setup();
+  const some = { words: 240, translatedWords: 240, approvedWords: 231, translated: 100, approved: 96 };
+  const buttons = () => all('.near button');
+  ui.render(viewOf([line(1)]), { neighbours: { previous: { text: 'Můžeš mi povědět něco o ostrově?', progress: some }, next: { text: null, progress: undefined } } });
+  const [previous, next] = buttons();
+  assert.match(previous.textContent, /^‹ Previous Dialogue100% · 96%Můžeš mi povědět něco o ostrově\?$/);
+  assert.match(next.textContent, /^…Next Dialogue ›$/);
+  assert.deepEqual([previous.title, next.title], ['Můžeš mi povědět něco o ostrově?', '']);
+  assert.equal(previous.querySelector('.pct').title, 'Translated: 240 of 240 words. Approved: 231 of 240.');
+  previous.click();
+  next.click();
+  assert.deepEqual(calls, [['onNeighbour', -1], ['onNeighbour', 1]]);
+  assert.equal(q('.near').parentNode, q('.conv').parentNode); // it stays while the conversation scrolls
+
+  ui.render(viewOf([line(1)]), { neighbours: { previous: null, next: { text: 'Ahoj', progress: null } } });
+  assert.deepEqual(buttons(), [previous, next]); // the same elements: a press isn't lost when texts arrive in the middle of it
+  assert.deepEqual([previous.disabled, next.disabled, previous.textContent, next.textContent, previous.title], [true, false, '‹ Previous Dialogue', 'Next Dialogue ›Ahoj', '']);
+  for (const neighbours of [null, undefined]) {
+    ui.render(viewOf([line(1)]), { neighbours });
+    assert.equal(q('.near').hidden, true);
+  }
 });
 
 test('a choice: chip, arrow, size, warning', () => {

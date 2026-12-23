@@ -638,3 +638,58 @@ test('scripts without conversations give an empty index', async () => {
   assert.equal(index.stats.topics, 0);
   assert.equal(index.status('DIA_X_15_01'), 'missing');
 });
+
+// ---- A character's conversations ----
+
+/** The place before and after a topic, by name. */
+const around = (index, name, kind = 'topic') => { const s = index.siblings({ id: name, kind, fn: -1, name }); return s && [s.previous && s.previous.id, s.next && s.next.id]; };
+const said = name => ({ text: 'Ahoj', body: [say('self', `${name}_01_01`)] });
+
+test('siblings: the same character\'s conversations in script order, without silent ones', async () => {
+  const index = await indexOf(w => {
+    w.topic('DIA_KURT_A', { ...KURT, ...said('DIA_Kurt_A') });
+    w.topic('DIA_JORN_A', { npc: 'NONE_800_JORN', ...said('DIA_Jorn_A') });
+    w.topic('DIA_KURT_EXIT', { ...KURT, text: 'KONEC', body: [stop()] });
+    w.topic('DIA_KURT_B', { ...KURT, text: 'Ahoj', body: [add('Ano', 'YES'), add('Ne', 'NO')] });
+    w.fn('YES', [say('other', 'DIA_Kurt_B_Yes_15_01')]);
+    w.topic('DIA_KURT_C', { ...KURT, ...said('DIA_Kurt_C') });
+  });
+  assert.deepEqual(around(index, 'DIA_KURT_A'), [null, 'DIA_KURT_B']);
+  assert.deepEqual(around(index, 'DIA_KURT_B'), ['DIA_KURT_A', 'DIA_KURT_C']);
+  assert.deepEqual(around(index, 'DIA_KURT_C'), ['DIA_KURT_B', null]);
+  assert.deepEqual(index.siblings(index.places('DIA_Kurt_A_01_01')[0]).next, index.places('DIA_Kurt_B_Yes_15_01')[0]);
+});
+
+test('siblings: one person under two script names', async () => {
+  const index = await indexOf(w => {
+    w.constant('NPCNAME_RUPERT', 'Rupert');
+    w.npc('NONE_7_RUPERT', { constant: 'NPCNAME_RUPERT' }, 2);
+    w.npc('NONE_100007_RUPERT', { constant: 'NPCNAME_RUPERT' }, 2);
+    w.topic('DIA_RUPERT_A', { npc: 'NONE_7_RUPERT', ...said('DIA_Rupert_A') });
+    w.topic('DIA_RUPERT_CITY', { npc: 'NONE_100007_RUPERT', ...said('DIA_Rupert_City') });
+  });
+  assert.deepEqual(around(index, 'DIA_RUPERT_A'), [null, 'DIA_RUPERT_CITY']);
+  assert.deepEqual(around(index, 'DIA_RUPERT_CITY'), ['DIA_RUPERT_A', null]);
+});
+
+test('siblings: a general name does not join people', async () => {
+  const index = await indexOf(w => {
+    w.constant('NAME_HOBO', 'Tulák');
+    for (const n of [1, 2]) {
+      w.npc(`HOBO_${n}`, { constant: 'NAME_HOBO' }, 2);
+      w.topic(`DIA_HOBO_${n}`, { npc: `HOBO_${n}`, ...said(`DIA_Hobo_${n}`) });
+    }
+  });
+  assert.deepEqual([around(index, 'DIA_HOBO_1'), around(index, 'DIA_HOBO_2')], [null, null]);
+});
+
+test('siblings: null for something that is not a topic, and for a character with one conversation', async () => {
+  const index = await indexOf(w => {
+    w.topic('DIA_KURT_A', { ...KURT, ...said('DIA_Kurt_A') });
+    w.topic('DIA_KURT_EXIT', { ...KURT, text: 'KONEC', body: [stop()] });
+    w.fn('B_EVENT', [say('other', 'DIA_Event_15_01')]);
+  });
+  assert.equal(around(index, 'DIA_KURT_A'), null);
+  assert.equal(around(index, 'B_EVENT', 'trigger'), null);
+  assert.equal(around(index, 'DIA_NOBODY'), null);
+});

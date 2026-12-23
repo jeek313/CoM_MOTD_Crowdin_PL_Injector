@@ -821,6 +821,50 @@
       };
     }
 
+    // ---- A character's conversations ----
+
+    let topicsOfPerson = null; // person -> their topics' symbols, in the order of the scripts
+
+    /** Some people are in the scripts several times: they share the constant of their proper name. General names (NAME_HOBO) are of many. */
+    const personKey = person => (/^NPCNAME_/.test(person.nameKey) ? person.nameKey : person.instance);
+
+    function topicsLike(symbol) {
+      const personOf = topic => people.personAt(topic.npc);
+      if (!topicsOfPerson) {
+        topicsOfPerson = new Map();
+        for (const [s, topic] of topics) {
+          const person = personOf(topic);
+          if (!person) continue;
+          const key = personKey(person);
+          if (!topicsOfPerson.has(key)) topicsOfPerson.set(key, []);
+          topicsOfPerson.get(key).push(s);
+        }
+      }
+      const person = topics.has(symbol) ? personOf(topics.get(symbol)) : null;
+      return person ? topicsOfPerson.get(personKey(person)) : [];
+    }
+
+    const speaks = new Map(); // topic's symbol -> whether anything is said in it
+    function isSpoken(symbol) {
+      const hasLine = steps => steps.some(s => s.t === 'line' || (s.options || []).some(o => hasLine(o.steps)));
+      if (!speaks.has(symbol)) { const { fn, npc } = topics.get(symbol); speaks.set(symbol, context.reaches(fn, 'say') || hasLine(readSteps(context, fn, npc))); }
+      return speaks.get(symbol);
+    }
+
+    /**
+     * The conversations before and after a topic, among those of the same character. Topics without a line are skipped.
+     * @returns {{previous: object|null, next: object|null}|null}  places; null when there are no others
+     */
+    function siblings(place) {
+      const symbol = place.kind === 'topic' ? id(place.id) : -1, row = topicsLike(symbol), at = row.indexOf(symbol);
+      const towards = step => {
+        for (let i = at + step; i >= 0 && i < row.length; i += step) if (isSpoken(row[i])) return placeAt(-1 - row[i]);
+        return null;
+      };
+      const previous = towards(-1), next = towards(1);
+      return previous || next ? { previous, next } : null;
+    }
+
     function placeByText(text) {
       const isText = symbol => symbol >= 0 && script.value(symbol)[0] === text;
       return placesOf([
@@ -839,6 +883,7 @@
       status,
       places: placesFor,
       conversation,
+      siblings,
       placeByText,
       questTitle,
       stats,

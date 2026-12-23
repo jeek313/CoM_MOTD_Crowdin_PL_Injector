@@ -12,6 +12,7 @@
   const LOG = '[CoM_MOTD_Crowdin_PL_Injector]';
   const SAVED_AFTER_MS = 1500; // Crowdin moves to the next string before the last one is saved
   const ARRIVED_AFTER_MS = 1000; // a pressed row is the selected string well before this
+  const NEXT = 'next'; // stands for the ID of a line that isn't known yet
 
   /**
    * @param {object} deps
@@ -33,8 +34,9 @@
     let isVisible = false;
     let current = { key: null, stringId: null };
     let isChangedWhileHidden = false;
-    // The conversation shown: {status, places, at, conversation, toggled, fileId, isLoaded, hasFailed, isComplete}.
+    // The conversation shown: {status, places, at, conversation, neighbours, toggled, fileId, isLoaded, hasFailed, isComplete}.
     // isLoaded: its strings are there; isComplete: also the choices only found by their words, or null if they can't be had.
+    // neighbours: the character's conversations before and after it, {previous, next}, each {place, conversation, fileId, isComplete} or null.
     let open = null;
     let view = null;
     let problem = null;        // a jump or a recording that failed
@@ -42,12 +44,12 @@
     let deferred = null;       // a string Crowdin selected on the way there
     let playing = null;        // {key, voice, isLoaded}
     let isDrawing = false, isTicking = false;
-    const showGuard = util.createLatestGuard(), playGuard = util.createLatestGuard();
+    const showGuard = util.createLatestGuard(), playGuard = util.createLatestGuard(), neighbourGuard = util.createLatestGuard();
     const polish = new Map();  // string's ID -> text, null when there is none
     const asked = new Set();   // IDs whose Polish is on its way
     const byText = new Map();  // Czech text -> the choices in Crowdin that have it
 
-    const ui = createUi({ onLine, onPlay: onPlayLine, onToggle, onToggleAll, onPlace, onVisible, onRowsShown: ids => ids.forEach(askPolish), onAction: onUiAction });
+    const ui = createUi({ onLine, onPlay: onPlayLine, onToggle, onToggleAll, onPlace, onNeighbour, onVisible, onRowsShown: ids => ids.forEach(askPolish), onAction: onUiAction });
     const jump = createJump(url => { problem = messages.dialogue.jumpFailed(url); });
 
     // ---- reading a conversation ----
@@ -79,11 +81,25 @@
       return known ? known.fileId : null;
     }
 
-    /** How much of a conversation is translated and approved. Each of its strings counts once. */
-    function progressOf(conversation, fileId) {
+    /** How much of a conversation is translated and approved. Each of its strings counts once. Undefined: not known yet. */
+    function progressOf({ conversation, fileId, isComplete }) {
+      if (!conversation || !isComplete) return isComplete === null ? null : undefined;
       const { lines, links } = partsOf(conversation);
       const found = [...lines.map(lineString), ...links.map(l => resolve(l, fileId))].filter(Boolean);
       return wordCount.progress([...new Map(found.map(s => [s.id, s])).values()]);
+    }
+
+    /** What opens a conversation: Marvin's words, or the first spoken line. In Czech, or null while it isn't known. */
+    function wordsOf({ conversation, fileId }) {
+      const { topic } = conversation, [first] = partsOf(conversation).lines;
+      const string = topic ? resolve(topic, fileId) : first && lineString(first);
+      return (string && string.cs) || (topic && topic.text) || null;
+    }
+
+    /** The first string of a conversation, if possible in the character's own file: lines that many characters share are in another one. */
+    function firstString({ conversation, fileId }) {
+      const { topic } = conversation, found = [topic && resolve(topic, fileId), ...partsOf(conversation).lines.map(lineString)].filter(Boolean);
+      return found.find(s => s.fileId === fileId) || found[0] || null;
     }
 
     const isIn = (conversation, stringId) => {
@@ -106,9 +122,10 @@
     function draw() {
       if (!isVisible) return;
       view = viewNow();
-      const { conversation = null, isComplete = false, fileId = null } = open || {};
+      const buttonOf = side => side && { text: wordsOf(side), progress: progressOf(side) }, { neighbours = null } = open || {};
       ui.render(view, {
-        progress: conversation && isComplete ? progressOf(conversation, fileId) : isComplete === null ? null : undefined,
+        progress: progressOf(open || {}),
+        neighbours: neighbours && { previous: buttonOf(neighbours.previous), next: buttonOf(neighbours.next) },
         playingKey: engine.playing && playing ? playing.key : null, canPlay: hasRecording, openingId: opening,
         notice: problem || (open && open.hasFailed ? messages.dialogue.textsFailed() : null) || notice,
       });
@@ -138,19 +155,20 @@
       await Promise.all([...texts].map(text => strings.findCzech(text).then(found => { byText.set(text, found); onPart(); })));
     }
 
-    async function load(force) {
+    /** @param {string|null} key  a string to load too, usually the selected one */
+    async function load(force = false, key = current.key) {
       const token = showGuard.next(), isCurrent = () => showGuard.isCurrent(token), shown = open;
       const { conversation } = shown, onPart = () => { if (isCurrent()) drawSoon(); };
       shown.hasFailed = false;
       if (shown.isComplete === null) shown.isComplete = false;
       names.load([conversation.npc, ...partsOf(conversation).lines.map(l => l.who)]).then(isNew => { if (isNew) onPart(); });
       try {
-        await loadStrings(conversation, onPart, { force, extra: [current.key] });
+        await loadStrings(conversation, onPart, { force, extra: key ? [key] : [] });
       } catch (err) {
         if (!isCurrent()) return;
         console.warn(LOG, 'loading the texts of a conversation failed', err);
         shown.hasFailed = true;
-        shown.isComplete = null;
+        for (const part of [shown, ...sidesOf(shown)]) part.isComplete = null;
         draw();
         return;
       }
@@ -163,6 +181,25 @@
       if (!isCurrent()) return;
       shown.isComplete = isComplete;
       drawSoon();
+      sidesOf(shown).forEach(side => loadSide(side, isCurrent));
+    }
+
+    const sidesOf = ({ neighbours }) => (neighbours ? [neighbours.previous, neighbours.next].filter(Boolean) : []);
+
+    /** The previous or next conversation: for its words and percentages, and so that it opens at once. */
+    async function loadSide(side, isCurrent) {
+      const onPart = () => { if (isCurrent()) drawSoon(); };
+      if (side.isComplete === null) side.isComplete = false;
+      try {
+        await loadStrings(side.conversation, onPart);
+        side.fileId = fileOf(side.conversation);
+        if (!isCurrent()) return;
+        await loadByWords(side.conversation, onPart);
+        side.isComplete = true;
+      } catch (_) {
+        side.isComplete = null;
+      }
+      onPart();
     }
 
     function askPolish(id) {
@@ -176,7 +213,9 @@
     function enter(status, places, at) {
       stop();
       for (const [id, text] of polish) if (text === null) polish.delete(id); // it may have failed: ask again
-      open = { status, places, at, conversation: index.conversation(places[at]), toggled: new Map(), isLoaded: false, hasFailed: false, isComplete: false, fileId: null };
+      const siblings = index.siblings(places[at]);
+      const sideOf = place => place && { place, conversation: index.conversation(place), fileId: null, isComplete: false };
+      open = { status, places, at, conversation: index.conversation(places[at]), neighbours: siblings && { previous: sideOf(siblings.previous), next: sideOf(siblings.next) }, toggled: new Map(), isLoaded: false, hasFailed: false, isComplete: false, fileId: null };
     }
 
     /** Shows the conversation of the selected string: the one already open if the string is in it, else its first. */
@@ -262,8 +301,32 @@
       load();
     }
 
+    /** Shows the character's previous or next conversation, and opens its first line in Crowdin. */
+    async function onNeighbour(delta) {
+      const { neighbours } = open, side = neighbours && (delta < 0 ? neighbours.previous : neighbours.next);
+      if (!side) return;
+      const token = neighbourGuard.next();
+      problem = null;
+      if (opening) opening = NEXT; // what the jump under way still selects isn't followed
+      enter('conversation', [side.place], 0);
+      draw();
+      const shown = open;
+      await load(false, null);
+      if (!neighbourGuard.isCurrent(token)) return;
+      const first = open === shown && isVisible ? firstString(shown) : null;
+      if (first) onLine(first.id, true);
+      else if (opening === NEXT) arrive(null, true);
+    }
+
+    /** Nothing is being opened any more. @param isStaying  show the same conversation, wherever Crowdin has ended up */
+    function arrive(failure, isStaying) {
+      const next = deferred;
+      opening = deferred = null;
+      if (next) change(next, failure, isStaying); else draw();
+    }
+
     /** Opens a line in Crowdin. The section stays as it is until Crowdin is there. */
-    async function onLine(id) {
+    async function onLine(id, isStaying = false) {
       const string = strings.byId(id);
       if (!string || id === opening || (id === current.stringId && !opening)) return;
       problem = null;
@@ -272,10 +335,8 @@
       const outcome = await jump(string);
       if (opening === id && outcome !== 'failed' && outcome !== 'cancelled') await wait(ARRIVED_AFTER_MS);
       if (opening !== id) return;
-      opening = null;
-      const next = deferred, failure = outcome === 'failed' ? problem : null;
-      deferred = null;
-      if (next) change(next, failure); else draw();
+      const hasFailed = outcome === 'failed';
+      arrive(hasFailed ? problem : null, isStaying && hasFailed);
     }
 
     function onUiAction(id) {
@@ -326,12 +387,12 @@
 
     // ---- the editor ----
 
-    function change(next, message = null) {
+    function change(next, message = null, isStaying = false) {
       const left = current.stringId;
       current = next;
       problem = message;
       if (!isVisible) { isChangedWhileHidden = true; return; }
-      show();
+      if (isStaying) draw(); else show();
       // Most likely edited: ask for it again.
       if (left) wait(SAVED_AFTER_MS).then(() => (isVisible ? strings.refresh(left).then(drawSoon) : null)).catch(() => { /* it stays as it was */ });
     }

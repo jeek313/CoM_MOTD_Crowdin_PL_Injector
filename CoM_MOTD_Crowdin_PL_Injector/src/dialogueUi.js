@@ -101,6 +101,13 @@
     .lab { color: var(--muted); font-size: 12px; padding: 8px 12px 2px calc(20px + var(--i) * 18px); display: flex; justify-content: space-between; gap: 12px; }
     .lab button { flex: none; padding: 0 2px; }
     .lab button:hover { text-decoration: underline; }
+    .near { flex: none; display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); }
+    .near button { padding: 7px 14px 8px; font-size: 13px; }
+    .near button + button { border-inline-start: 1px solid var(--line); }
+    .near button:not(:disabled):hover { background: var(--hover); }
+    .near button:disabled { color: var(--muted); opacity: .55; }
+    .near .top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; font-weight: 500; }
+    .near .words { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .prog { position: absolute; inset-inline: calc(47px + var(--i) * 18px) 12px; bottom: 0; height: 2px; background: var(--accent); transform-origin: left; transform: scaleX(0); }
     /* Languages in columns: every row's text starts at the same place, and only the icons step in. --d: the deepest indent. */
     .hdr { display: none; }
@@ -122,7 +129,7 @@
   /**
    * @param {Document} doc
    * @param {object} handlers  onLine(id), onPlay(key, voice), onToggle(optionId), onToggleAll(groupId, open), onPlace(delta),
-   *   onVisible(visible), onRowsShown(ids), onAction(id)
+   *   onNeighbour(delta), onVisible(visible), onRowsShown(ids), onAction(id)
    */
   function create(doc, handlers) {
     const win = doc.defaultView;
@@ -254,8 +261,10 @@
     const switchOf = (name, buttons) => { const s = el('div', 'sw', ...buttons); s.setAttribute('role', 'group'); s.setAttribute('aria-label', name); return s; };
     const bar = el('div', 'bar', el('span', '', 'Dialogue'), switchOf('Layout', layoutButtons), switchOf('Languages shown', languageButtons));
     const notice = el('div', 'notice'), about = el('div', 'about'), conv = el('div', 'conv'), head = el('div', 'hdr'), rows = el('div', 'rows');
+    const toPrevious = button('', '', () => handlers.onNeighbour(-1)), toNext = button('', '', () => handlers.onNeighbour(1));
+    const near = el('div', 'near', toPrevious, toNext);
     conv.append(head, rows);
-    section.append(bar, notice, about, conv);
+    section.append(bar, notice, about, conv, near);
     shadow.append(style, section);
 
     const shownLanguages = () => LANGUAGES.filter(([id]) => settings.langs[id]);
@@ -422,6 +431,19 @@
       }
     }
 
+    /** The buttons for the character's other conversations keep their elements, so that a press isn't lost when a text arrives. */
+    function drawNear(neighbours) {
+      near.hidden = !neighbours;
+      if (!neighbours) return;
+      for (const [node, side, isNext] of [[toPrevious, neighbours.previous, false], [toNext, neighbours.next, true]]) {
+        const { text, progress } = side || { text: null, progress: null };
+        const name = el('span', '', isNext ? 'Next Dialogue ›' : '‹ Previous Dialogue'), mark = progressMark(progress);
+        node.replaceChildren(el('div', 'top', ...(isNext ? [mark, name] : [name, mark])), ...(text ? [el('div', 'words', text)] : []));
+        node.title = text || '';
+        node.disabled = !side;
+      }
+    }
+
     function drawNotice(info) {
       notice.replaceChildren();
       notice.hidden = !info;
@@ -466,6 +488,7 @@
       head.hidden = !next.length;
       section.style.setProperty('--d', String(Math.max(0, ...next.map(r => r.indent))));
       drawAbout(view, state.progress);
+      drawNear(state.neighbours || null);
       drawNotice(state.notice || null);
       drawRows(next, state);
       shown = view && visible ? { id: view.id, selected, isUntouched } : null;
@@ -510,7 +533,9 @@
 
       /**
        * @param {object|null} view  from dialogueView.build
-       * @param {{playingKey?: string|null, openingId?: string|null, canPlay?: (key: string) => boolean, notice?: object|null}} state
+       * @param {{playingKey?: string|null, openingId?: string|null, canPlay?: (key: string) => boolean, notice?: object|null,
+       *   progress?: object|null, neighbours?: {previous: object|null, next: object|null}|null}} state
+       *   progress: from wordCount, undefined while it isn't known; neighbours: each {text: string|null, progress};
        *   openingId: the string a click is opening; notice: {message, tone?, actions?: [{id, label, title?}], link?: {href, label}}
        */
       render(view, state = {}) {
