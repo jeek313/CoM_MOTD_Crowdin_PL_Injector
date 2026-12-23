@@ -25,6 +25,8 @@ On a shared line, click the voice switcher to pick another voice; hover a voice 
 The speech-bubbles icon in Crowdin's right panel opens the **Dialogue** section: the conversation around the selected
 string, with who speaks, what Marvin can answer, and where each answer leads.
 
+![The Dialogue section with a conversation between Marvin and Kurt in English, Polish and Czech; its icon, the percentages translated and approved, and the box for editing the Czech text are marked](docs/images/dialogue.png)
+
 - **Click a line** to select it in Crowdin, even if it's in another file.
 - **▶** plays the line in Polish.
 - **Edit the Czech text** right there: click it to select the line and put the cursor in its text box. It always holds
