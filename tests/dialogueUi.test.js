@@ -234,6 +234,18 @@ test('the name is in every column; stacked it is there again only where it diffe
   assert.deepEqual([1, 2, 3].map(repeated), [[false, false], [false, true], [false, false]]);
 });
 
+test('percentages at the title: "100% · 96%", in words in the tooltip; "…" until they are there', () => {
+  const { ui, q } = setup(), at = progress => { ui.render(viewOf([line(1)]), { progress }); return q('.title .pct'); };
+  const some = at({ words: 240, translatedWords: 240, approvedWords: 231, translated: 100, approved: 96 });
+  assert.equal(some.textContent, '100% · 96%');
+  assert.equal(some.title, 'Translated: 240 of 240 words. Approved: 231 of 240.');
+  const colours = mark => mark.children.map(c => c.className);
+  assert.deepEqual(colours(some), ['translated', 'approved']);
+  assert.deepEqual(colours(at({ words: 5, translatedWords: 0, approvedWords: 0, translated: 0, approved: 0 })), ['zero', 'zero']);
+  assert.equal(at(undefined).textContent, '…');
+  assert.equal(at(null), null);
+});
+
 test('a choice: chip, arrow, size, warning', () => {
   const { ui, rowOf, calls } = setup();
   ui.render(viewOf([choice(0, { summary: '+4 lines, 4 not approved', warning: 'Czech wording differs from the spoken line' }), choice(1, { open: null, summary: null })]), {});

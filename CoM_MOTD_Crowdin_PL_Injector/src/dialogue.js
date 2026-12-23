@@ -7,6 +7,7 @@
   const messages = NS.messages || require('./messages.js');
   const crowdinStrings = NS.crowdinStrings || require('./crowdinStrings.js');
   const dialogueView = NS.dialogueView || require('./dialogueView.js');
+  const wordCount = NS.wordCount || require('./wordCount.js');
 
   const LOG = '[CoM_MOTD_Crowdin_PL_Injector]';
   const SAVED_AFTER_MS = 1500; // Crowdin moves to the next string before the last one is saved
@@ -32,7 +33,9 @@
     let isVisible = false;
     let current = { key: null, stringId: null };
     let isChangedWhileHidden = false;
-    let open = null;           // the conversation shown: {status, places, at, conversation, toggled, isLoaded, hasFailed}
+    // The conversation shown: {status, places, at, conversation, toggled, fileId, isLoaded, hasFailed, isComplete}.
+    // isLoaded: its strings are there; isComplete: also the choices only found by their words, or null if they can't be had.
+    let open = null;
     let view = null;
     let problem = null;        // a jump or a recording that failed
     let opening = null;        // ID of the string a click is opening
@@ -65,9 +68,22 @@
     const byName = links => crowdinStrings.resolve(links, strings.get);
 
     /** The Crowdin string of a choice. By its text only if there is no doubt: the selected one, one from the same file, or the only one. */
-    function resolve(links) {
+    function resolve(links, fileId = open && open.fileId) {
       const named = byName(links), same = named || !links ? [] : byText.get(links.text) || [];
-      return named || same.find(s => s.id === current.stringId) || same.find(s => open && s.fileId === open.fileId) || (same.length === 1 ? same[0] : null);
+      return named || same.find(s => s.id === current.stringId) || same.find(s => s.fileId === fileId) || (same.length === 1 ? same[0] : null);
+    }
+
+    /** The file of a conversation's own lines; lines that many characters share are in another one. */
+    function fileOf(conversation) {
+      const known = partsOf(conversation).lines.filter(l => !l.shared).map(lineString).find(Boolean);
+      return known ? known.fileId : null;
+    }
+
+    /** How much of a conversation is translated and approved. Each of its strings counts once. */
+    function progressOf(conversation, fileId) {
+      const { lines, links } = partsOf(conversation);
+      const found = [...lines.map(lineString), ...links.map(l => resolve(l, fileId))].filter(Boolean);
+      return wordCount.progress([...new Map(found.map(s => [s.id, s])).values()]);
     }
 
     const isIn = (conversation, stringId) => {
@@ -90,7 +106,9 @@
     function draw() {
       if (!isVisible) return;
       view = viewNow();
+      const { conversation = null, isComplete = false, fileId = null } = open || {};
       ui.render(view, {
+        progress: conversation && isComplete ? progressOf(conversation, fileId) : isComplete === null ? null : undefined,
         playingKey: engine.playing && playing ? playing.key : null, canPlay: hasRecording, openingId: opening,
         notice: problem || (open && open.hasFailed ? messages.dialogue.textsFailed() : null) || notice,
       });
@@ -106,30 +124,45 @@
 
     // ---- texts ----
 
+    /** Loads a conversation's strings. `onPart` is called whenever some of them are there. */
+    async function loadStrings(conversation, onPart, { force = false, extra = [] } = {}) {
+      const { lines, links } = partsOf(conversation);
+      const prefixes = crowdinStrings.prefixesFor([...extra, ...lines.map(l => (l.shared ? `$${l.shared}` : l.key)), ...links.flatMap(l => l.names)]);
+      await Promise.all(prefixes.map(p => strings.load([p], { force }).then(onPart)));
+    }
+
+    /** Then its choices that Crowdin has under another name, by their Czech text. */
+    async function loadByWords(conversation, onPart) {
+      const { links } = partsOf(conversation);
+      const texts = new Set(links.filter(l => l.text && !byName(l) && !byText.has(l.text)).map(l => l.text));
+      await Promise.all([...texts].map(text => strings.findCzech(text).then(found => { byText.set(text, found); onPart(); })));
+    }
+
     async function load(force) {
       const token = showGuard.next(), isCurrent = () => showGuard.isCurrent(token), shown = open;
-      const { lines, links } = partsOf(shown.conversation);
-      const prefixes = crowdinStrings.prefixesFor([current.key, ...lines.map(l => (l.shared ? `$${l.shared}` : l.key)), ...links.flatMap(l => l.names)]);
+      const { conversation } = shown, onPart = () => { if (isCurrent()) drawSoon(); };
       shown.hasFailed = false;
-      names.load([shown.conversation.npc, ...lines.map(l => l.who)]).then(isNew => { if (isNew && isCurrent()) drawSoon(); });
+      if (shown.isComplete === null) shown.isComplete = false;
+      names.load([conversation.npc, ...partsOf(conversation).lines.map(l => l.who)]).then(isNew => { if (isNew) onPart(); });
       try {
-        await Promise.all(prefixes.map(p => strings.load([p], { force }).then(() => { if (isCurrent()) drawSoon(); })));
+        await loadStrings(conversation, onPart, { force, extra: [current.key] });
       } catch (err) {
         if (!isCurrent()) return;
         console.warn(LOG, 'loading the texts of a conversation failed', err);
         shown.hasFailed = true;
+        shown.isComplete = null;
         draw();
         return;
       }
       if (!isCurrent()) return;
-      const known = lines.filter(l => !l.shared).map(lineString).find(Boolean); // shared lines have a file of their own
-      shown.fileId = known ? known.fileId : null;
+      shown.fileId = fileOf(conversation);
       shown.isLoaded = true;
       draw();
-      const texts = new Set(links.filter(l => l.text && !byName(l) && !byText.has(l.text)).map(l => l.text));
-      for (const text of texts) {
-        strings.findCzech(text).then(found => { byText.set(text, found); if (isCurrent()) drawSoon(); }, () => { /* it stays without a string */ });
-      }
+      let isComplete = true;
+      try { await loadByWords(conversation, onPart); } catch (_) { isComplete = null; } // a choice stays without its string: the numbers would be wrong
+      if (!isCurrent()) return;
+      shown.isComplete = isComplete;
+      drawSoon();
     }
 
     function askPolish(id) {
@@ -143,7 +176,7 @@
     function enter(status, places, at) {
       stop();
       for (const [id, text] of polish) if (text === null) polish.delete(id); // it may have failed: ask again
-      open = { status, places, at, conversation: index.conversation(places[at]), toggled: new Map(), isLoaded: false, hasFailed: false, fileId: null };
+      open = { status, places, at, conversation: index.conversation(places[at]), toggled: new Map(), isLoaded: false, hasFailed: false, isComplete: false, fileId: null };
     }
 
     /** Shows the conversation of the selected string: the one already open if the string is in it, else its first. */

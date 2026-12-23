@@ -54,7 +54,10 @@
     .notice .actions button, .notice a { text-decoration: underline; }
     .about { border-bottom: 1px solid var(--line); }
     .message { color: var(--warn); font-weight: 500; }
-    .title { font-weight: 500; }
+    .title { font-weight: 500; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    .pct { flex: none; font-size: 12px; white-space: nowrap; color: var(--muted); }
+    .pct .translated { color: var(--todo); }
+    .pct .approved { color: var(--ok); }
     .detail { color: var(--muted); font-size: 12px; }
     .place { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; margin-top: 3px; }
     .place button { width: 22px; height: 20px; text-align: center; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); }
@@ -395,13 +398,23 @@
       drawn = now;
     }
 
-    function drawAbout(view) {
+    /** "100% · 96%": undefined shows "…", null nothing. */
+    function progressMark(progress) {
+      if (progress === null) return null;
+      if (!progress) return el('span', 'pct', '…');
+      const { words, translatedWords, approvedWords, translated, approved } = progress;
+      const mark = el('span', 'pct', el('span', translated ? 'translated' : 'zero', `${translated}%`), ' · ', el('span', approved ? 'approved' : 'zero', `${approved}%`));
+      mark.title = `Translated: ${translatedWords} of ${words} words. Approved: ${approvedWords} of ${words}.`;
+      return mark;
+    }
+
+    function drawAbout(view, progress) {
       const { header = null, message = null } = view || {};
       about.replaceChildren();
       about.hidden = !header && !message;
       if (message) about.append(el('div', 'message', message));
       if (!header) return;
-      about.append(el('div', 'title', header.title));
+      about.append(el('div', 'title', el('span', '', header.title), progressMark(progress)));
       if (header.detail) about.append(el('div', 'detail', header.detail));
       if (header.place) {
         about.append(el('div', 'place', el('span', '', `Place ${header.place.index + 1} of ${header.place.count}`),
@@ -452,7 +465,7 @@
       head.replaceChildren(...shownLanguages().map(([, short]) => el('span', '', short)));
       head.hidden = !next.length;
       section.style.setProperty('--d', String(Math.max(0, ...next.map(r => r.indent))));
-      drawAbout(view);
+      drawAbout(view, state.progress);
       drawNotice(state.notice || null);
       drawRows(next, state);
       shown = view && visible ? { id: view.id, selected, isUntouched } : null;

@@ -35,7 +35,7 @@ function fakeIndex(conversations = [TOPIC, ...SHARED, other('DIA_KURT_B', 'DIA_K
 
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(r => setImmediate(r)); };
 
-function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {}, loadNames = async () => false } = {}) {
+function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {}, loadNames = async () => false, czech = async () => {} } = {}) {
   const known = new Map(), calls = [], renders = [], pending = [], frames = [], timers = [];
   let handlers = null, isManual = false, onFail = null;
   const idOf = key => `id:${key}`;
@@ -49,7 +49,7 @@ function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {}
       return wait(pending, () => { for (const k of everyKey) if (prefixes.some(p => (p[0] === '$' ? k.includes(p.slice(1)) : k.startsWith(p.toUpperCase())))) known.set(k, stringOf(k)); });
     },
     refresh: async id => { calls.push(['refresh', id]); },
-    findCzech: async text => { calls.push(['findCzech', text]); return known.size ? [{ ...stringOf('DIA_ELSEWHERE_CHOICE'), cs: text }] : []; },
+    findCzech: async text => { calls.push(['findCzech', text]); await czech(); return known.size ? [{ ...stringOf('DIA_ELSEWHERE_CHOICE'), cs: text }] : []; },
     polishOf: async id => { calls.push(['polish', id]); return `pl ${id}`; },
     get: key => known.get(key.toUpperCase()) || null,
     cancel: () => calls.push(['cancel']),
@@ -207,6 +207,69 @@ test('the string just left is requested again, once Crowdin has had time to save
   assert.deepEqual(t.calls.filter(c => c[0] === 'refresh'), []);
   await t.timers();
   assert.deepEqual(t.calls.filter(c => c[0] === 'refresh'), [['refresh', 'id:DIA_KURT_A_01_01']]);
+});
+
+/** What is shown at the title: 'translated% · approved%', or undefined, or null. */
+const pair = progress => progress && `${progress.translated}% · ${progress.approved}%`;
+
+test('percentages count every string once: closed branches, opening words, a choice that is also said', async () => {
+  const texts = { DIA_KURT_A_NO_15_01: { status: 'translated', en: 'one two three four' }, DIA_KURT_A_01_09: { status: 'untranslated' } };
+  const t = setup({ texts });
+  await t.select('DIA_KURT_A_01_01');
+  assert.equal(t.row('DIA_KURT_A_NO_15_01'), undefined); // in a closed branch
+  assert.deepEqual(t.last().state.progress, { words: 16, translatedWords: 14, approvedWords: 10, translated: 87, approved: 62 });
+  const said = { ...other('DIA_KURT_B', 'DIA_KURT_B_01_01'), topic: { names: ['DIA_KURT_B_DESCRIPTION'], sameAsLine: 'DIA_KURT_B_01_01', text: 'Ahoj' } };
+  const once = setup({ index: fakeIndex([said]) });
+  await once.select('DIA_KURT_B_01_01');
+  assert.equal(once.last().state.progress.words, 2);
+});
+
+test('no percentages until everything is there, also the choices found by their words', async () => {
+  let found = null;
+  const t = setup({ missing: ['DIA_KURT_A_NO_CHOICE'], czech: () => new Promise(done => { found = done; }) });
+  t.manual();
+  await t.select('DIA_KURT_A_01_01');
+  assert.deepEqual(['progress' in t.last().state, t.last().state.progress], [true, undefined]);
+  t.pending.splice(0).forEach(p => p.resolve());
+  await t.flush();
+  assert.equal(t.row('DIA_KURT_A_01_01').loading, false);
+  assert.equal(t.last().state.progress, undefined);
+  found();
+  await t.flush();
+  assert.equal(t.last().state.progress.words, 14);
+  const before = t.renders.length;
+  await t.select('DIA_KURT_A_01_09'); // the same conversation: they stay
+  assert.ok(t.renders.length > before && t.renders.slice(before).every(r => r.state.progress));
+});
+
+test('percentages are left out when a request fails, and there after "Try again"', async () => {
+  const t = setup();
+  t.manual();
+  await t.select('DIA_KURT_A_01_01');
+  t.pending.splice(0).forEach(p => p.reject(new Error('500')));
+  await t.flush();
+  assert.equal(t.last().state.progress, null);
+  t.handlers.onAction(t.last().state.notice.actions[0].id);
+  assert.equal(t.last().state.progress, undefined);
+  t.pending.splice(0).forEach(p => p.resolve());
+  await t.flush();
+  assert.equal(pair(t.last().state.progress), '100% · 100%');
+});
+
+test('percentages are left out when a choice can\'t be looked up by its words', async () => {
+  const t = setup({ missing: ['DIA_KURT_A_NO_CHOICE'], czech: async () => { throw new Error('500'); } });
+  await t.select('DIA_KURT_A_01_01');
+  assert.deepEqual([t.last().state.progress, t.last().state.notice], [null, null]);
+});
+
+test('percentages follow the string just left, as the marks do', async () => {
+  const t = setup();
+  await t.select('DIA_KURT_A_01_01');
+  await t.select('DIA_KURT_A_01_09');
+  assert.equal(pair(t.last().state.progress), '100% · 100%');
+  t.known.set('DIA_KURT_A_01_01', { ...t.known.get('DIA_KURT_A_01_01'), status: 'translated' });
+  await t.timers();
+  assert.equal(pair(t.last().state.progress), '100% · 85%');
 });
 
 test('a shared line opens at the conversation already shown, else at place 1; ‹ › switches', async () => {
