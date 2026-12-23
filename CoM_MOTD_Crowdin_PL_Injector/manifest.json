@@ -19,6 +19,7 @@
         "src/voiceIndex.js",
         "src/scriptFile.js",
         "src/speakers.js",
+        "src/dialogueIndex.js",
         "src/gameFolder.js",
         "src/polishText.js",
         "src/playback.js",

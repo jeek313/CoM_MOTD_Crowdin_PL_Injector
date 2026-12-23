@@ -15,6 +15,9 @@ test('names, values and lookup', () => {
   assert.equal(s.indexOf('NO_SUCH_NAME'), -1);
   assert.deepEqual(s.value(s.indexOf('VOICE_CEZARY_ZAK')), [18]);
   assert.equal(s.value(hero), null);
+  assert.equal(s.isNamed(hero), true);
+  assert.deepEqual(Array.from({ length: s.count }, (_, i) => i).filter(i => !s.isNamed(i) && s.type(i) !== scriptFile.T.STRING), []);
+  assert.ok(Array.from({ length: s.count }, (_, i) => i).some(i => !s.isNamed(i)));
   assert.ok(Array.from({ length: s.count }, (_, i) => s.value(i)).some(v => v && v[0] === 'Měšťan'));
 });
 

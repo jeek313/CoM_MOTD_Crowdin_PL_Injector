@@ -138,6 +138,8 @@
       parent: i => parents[i],
       address: i => (i >= 0 && i < count ? addresses[i] : -1),
       name,
+      /** Whether the symbol has a name from the source, not a compiler's one for a literal. */
+      isNamed: i => nameAt[i] >= 0 && bytes[nameAt[i]] !== UNNAMED,
       value,
       indexOf,
       isFunction: i => i >= 0 && i < count && isFunction(i),
