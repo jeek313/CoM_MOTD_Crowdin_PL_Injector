@@ -149,7 +149,7 @@
       if (playHeading.parentNode !== frame.heading) frame.heading.insertBefore(playHeading, frame.heading.firstChild);
       if (heading.parentNode !== frame.heading) frame.heading.append(heading);
       const [label] = heading.children, [alike = label] = frame.translation.children;
-      label.className = alike.className; // looks like Crowdin's own headings
+      if (label.className !== alike.className) label.className = alike.className; // looks like Crowdin's own headings. The same again would still count as a change of the page
       makeDraggable(frame.source, 'en');
       makeDraggable(heading, 'pl');
       makeDraggable(frame.translation, 'cs');

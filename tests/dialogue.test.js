@@ -87,7 +87,7 @@ function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {}
   const section = dialogue.create({
     names,
     createUi: h => { handlers = h; return ui; },
-    createJump: fail => { onFail = fail; return string => new Promise(done => jumps.push({ string, done })); },
+    createJump: fail => { onFail = fail; return (string, how = {}) => new Promise(done => jumps.push({ string, how, done })); },
     strings, engine, box,
     hasRecording: () => true,
     loadAudio: async (key, voice) => { calls.push(['audio', key, voice]); if (key === 'DIA_KURT_A_01_09') throw new Error('broken'); return { key }; },
@@ -1029,6 +1029,36 @@ test('the next line can\'t be opened: the message, and the conversation stays', 
   assert.match(t.last().state.notice.message, /Couldn't open this line/);
   await t.timers(1000);
   assert.deepEqual([onlyShown(t), t.crowdin.hold.isHeld, jumpedTo(t).length], [['DIA_KURT_A'], false, 1]);
+});
+
+test('the next line isn\'t in the user\'s list, which they have filtered: it goes on where Crowdin does', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  await saveLine(t);
+  assert.deepEqual(t.jumps[0].how, { keepsList: true });
+  t.jumps[0].done('unlisted');
+  await t.flush();
+  const { editor, openingId, notice } = t.last().state;
+  assert.deepEqual([t.last().view.id, editor.id, editor.isLocked, openingId, notice], ['DIA_KURT_B', t.idOf(ELSEWHERE), undefined, null, null]);
+  assert.deepEqual([t.focused(), t.crowdin.hold.isHeld, jumpedTo(t).length], [1, false, 1]);
+});
+
+test('the next line isn\'t in the user\'s list, and Crowdin stays: so does the section', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  await saveLine(t, { to: null });
+  for (let i = 0; i < 9; i++) await t.timers(50);
+  t.jumps[0].done('unlisted');
+  await t.flush();
+  assert.deepEqual([onlyShown(t), t.last().state.editor.id, t.last().state.editor.isLocked, t.last().state.openingId], [['DIA_KURT_A'], t.idOf(FIRST), undefined, null]);
+  assert.equal(t.crowdin.hold.isHeld, false);
+});
+
+test('a clicked line may replace the list', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  t.handlers.onLine(t.idOf(LAST), true);
+  assert.ok(!t.jumps[0].how.keepsList);
 });
 
 test('saving in Crowdin\'s own box: the section follows Crowdin', async () => {

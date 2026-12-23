@@ -56,8 +56,9 @@
     function onSaved(id) {
       const isOurs = saving && saving.id === id;
       if (state && state.id === id) {
-        baseline = isOurs ? saving.text : state.text;
-        set({ message: null });
+        const now = isOurs ? null : box.read(id); // saved in Crowdin's own box, maybe since the last look at it
+        baseline = isOurs ? saving.text : (now || state).text;
+        set({ ...now, message: null });
       }
       if (isOurs) saving.finish(true);
     }

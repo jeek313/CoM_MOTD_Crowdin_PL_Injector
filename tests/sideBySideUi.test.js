@@ -171,6 +171,14 @@ test('the headings have "Polish", and dragging one sets the order for list and h
   assert.deepEqual(columns(t.title), ['com-motd-play-heading', 'phrase-left', 'phrase-right', 'com-motd-heading']); // nothing of Crowdin's moves in the page
 });
 
+// Crowdin's page is watched for changed classes, also by us: writing one again would start the next look at the page, and so on without end.
+test('looking at the same page again writes no class', () => {
+  const t = setup(), proto = Object.getPrototypeOf(t.title), own = Object.getOwnPropertyDescriptor(proto, 'className'), written = [];
+  Object.defineProperty(proto, 'className', { ...own, set(value) { written.push(value); own.set.call(this, value); } });
+  try { t.update(); } finally { Object.defineProperty(proto, 'className', own); }
+  assert.deepEqual(written, []);
+});
+
 test('the order is remembered; the default is English, Polish, Czech', () => {
   const t = setup();
   assert.deepEqual(orderIn(t.scroller), ['en', 'pl', 'cs']);

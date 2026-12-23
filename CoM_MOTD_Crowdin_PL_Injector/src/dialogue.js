@@ -21,7 +21,7 @@
   /**
    * @param {object} deps
    * @param {(handlers: object) => object} deps.createUi                    see dialogueUi.create
-   * @param {(onFail: (url: string) => void) => Function} deps.createJump   gives lineJump's jump(string)
+   * @param {(onFail: (url: string) => void) => Function} deps.createJump   gives lineJump's jump(string, how)
    * @param {object} deps.strings                                           from crowdinStrings
    * @param {object} deps.names                                             from characterNames
    * @param {object} deps.engine                                            from playback, the section's own
@@ -384,17 +384,22 @@
     /** Crowdin can be at another string than the section, which waits for the one that is being opened. */
     const idInCrowdin = () => (deferred || current).stringId;
 
-    /** Opens a line in Crowdin. The section stays as it is until Crowdin is there. */
-    async function openLine(id, isStaying = false) {
+    /**
+     * Opens a line in Crowdin. The section stays as it is until Crowdin is there.
+     * @param isStaying  show the same conversation if that fails
+     * @param keepsList  only if the line is in Crowdin's list as the user has it; else go on from where Crowdin is
+     */
+    async function openLine(id, isStaying = false, keepsList = false) {
       const string = strings.byId(id);
       if (!string || id === opening || (id === idInCrowdin() && !opening)) return;
       const token = openGuard.next();
       problem = null;
       opening = id;
       draw();
-      const outcome = await jump(string);
-      if (opening === id && outcome !== 'failed' && outcome !== 'cancelled') await wait(ARRIVED_AFTER_MS);
+      const outcome = await jump(string, { keepsList });
+      if (opening === id && !['failed', 'cancelled', 'unlisted'].includes(outcome)) await wait(ARRIVED_AFTER_MS);
       if (opening !== id || !openGuard.isCurrent(token)) return;
+      if (outcome === 'unlisted') cursorFor = idInCrowdin();
       const hasFailed = outcome === 'failed';
       arrive(hasFailed ? problem : null, isStaying && hasFailed);
     }
@@ -456,7 +461,7 @@
       const { target } = moving;
       cursorFor = target;
       if (idInCrowdin() === target) { arriveAt(deferred); return; }
-      openLine(target, true);
+      openLine(target, true, true);
       if (opening !== target) stopMoving(); // it can't be opened
     }
 

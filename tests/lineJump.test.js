@@ -140,6 +140,28 @@ test('the user does something in Crowdin while the strings show: the left panel 
   assert.deepEqual(log.filter(l => /show|press/.test(l)), ['show strings']);
 });
 
+test('the list is to stay: a string that isn\'t in it isn\'t searched for, and that isn\'t a failure', async () => {
+  for (const left of [null, 'files']) {
+    const { jump, log, failed } = setup({ left, perFile: hidden });
+    assert.equal(await jump(string('12'), { keepsList: true }), 'unlisted');
+    assert.ok(!log.some(l => /search|show|openFile|goPage|press/.test(l)), log.join());
+    assert.deepEqual(failed, []);
+  }
+});
+
+test('the list is to stay: "All Strings" isn\'t left for the string\'s file', async () => {
+  const { jump, log } = setup({ open: 'all', files: { all: [['10', '20']], 1: [['10', '11']], 2: [['20'], ['21']] } });
+  assert.equal(await jump(string('20', '2'), { keepsList: true }), 'row');
+  assert.equal(await jump(string('21', '2'), { keepsList: true }), 'unlisted');
+  assert.deepEqual(log, ['press 20']);
+});
+
+test('the list is to stay: its other pages and other files still open', async () => {
+  assert.equal(await setup().jump(string('12'), { keepsList: true }), 'page');
+  assert.equal(await setup().jump(string('21', '2'), { keepsList: true }), 'page');
+  assert.equal(await setup({ perFile: { ...hidden, 1: [['10', '11']] } }).jump(string('21', '2'), { keepsList: true }), 'search'); // that list isn't the user's
+});
+
 test('nothing worked: onFail gets the string\'s address', async () => {
   const other = setup({ broken: ['openFile'] }); // the search only finds strings of the open file
   assert.equal(await other.jump(string('21', '2')), 'failed');

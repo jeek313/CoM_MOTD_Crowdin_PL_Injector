@@ -157,6 +157,18 @@ test('saved in Crowdin\'s own box: nothing is left to save here', async () => {
   assert.equal(t.editor.state.isChanged, false);
 });
 
+test('saved in Crowdin\'s own box right after typing there: the text is taken over as the saved one', async () => {
+  const t = setup();
+  t.editor.select('11');
+  t.crowdin.texts[11] = 'Nazdar.'; // and Ctrl+Enter before the next look at the box
+  await t.report('11');
+  assert.deepEqual([t.editor.state.text, t.editor.state.isChanged], ['Nazdar.', false]);
+  await t.pass(300);
+  assert.equal(t.editor.state.isChanged, false);
+  t.editor.type('Ahoj.');
+  assert.equal(t.editor.state.isChanged, true);
+});
+
 test('save without a change does nothing', async () => {
   const t = setup();
   assert.equal(await t.editor.save(), false);

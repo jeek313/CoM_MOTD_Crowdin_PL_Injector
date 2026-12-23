@@ -30,7 +30,7 @@ string, with who speaks, what Marvin can answer, and where each answer leads.
 - **Edit the Czech text** right there: click it to select the line and put the cursor in its text box. It always holds
   the same text as Crowdin's own box. **Ctrl+Enter** or **Save** presses Crowdin's Save, so its checks, history and
   permissions apply. If *Automatically move to next string* is on in Crowdin's settings, the next line of the
-  conversation opens after that.
+  conversation opens after that, unless your filter or search hides it.
 - **EN, CS, PL** show or hide a language; drag them, or the column headings, to change the order. The buttons beside
   them switch between columns, stacked texts and *Auto* (columns when they fit).
 - **Names** are in the language of each column.

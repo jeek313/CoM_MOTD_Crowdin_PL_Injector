@@ -55,16 +55,18 @@
     /**
      * Gives up as soon as the user does something in Crowdin: a jump can take many seconds, and must not take them
      * away from a string they have picked themselves.
-     * @returns {Promise<'row'|'page'|'search'|'failed'|'superseded'|'cancelled'>} how the string was selected
+     * @param {{keepsList?: boolean}} [how]  keepsList: the user hasn't asked for this string, so the list they are working
+     *   through, with its filter and search, stays. If the string isn't in it, the outcome is 'unlisted', and that's no failure.
+     * @returns {Promise<'row'|'page'|'search'|'unlisted'|'failed'|'superseded'|'cancelled'>} how the string was selected
      */
-    async function jump(string) {
+    async function jump(string, { keepsList = false } = {}) {
       const token = guard.next();
       let stopWatching = null, isCancelled = false;
       const cancelled = new Promise(resolve => { stopWatching = watchInput(() => { isCancelled = true; guard.next(); resolve('cancelled'); }); });
-      try { return await Promise.race([select(string, token, () => isCancelled), cancelled]); } finally { stopWatching(); }
+      try { return await Promise.race([select(string, token, () => isCancelled, keepsList), cancelled]); } finally { stopWatching(); }
     }
 
-    async function select(string, token, isCancelled) {
+    async function select(string, token, isCancelled, keepsList) {
       const check = () => { if (!guard.isCurrent(token)) throw SUPERSEDED; };
       const press = () => page.pressRow(doc, string.id);
       const isOpen = () => page.openFileId(doc) === string.fileId;
@@ -124,9 +126,12 @@
 
       try {
         // While another file opens, the rows of the one before are still there.
-        if ((page.openFileId(doc) === null || isOpen()) && press()) return 'row';
+        const isInAll = page.openFileId(doc) === null, isHere = isInAll || isOpen();
+        if (isHere && press()) return 'row';
+        if (keepsList && isInAll) return 'unlisted';
         try { if (await throughList()) return 'page'; } catch (err) { if (err === SUPERSEDED) throw err; }
         check();
+        if (keepsList && isHere) return 'unlisted';
         if (await throughSearch()) return 'search';
       } catch (err) {
         if (err === SUPERSEDED) return 'superseded';
