@@ -107,7 +107,7 @@ Measured on the installed Steam version and the live project, 22–23 December 2
 - What matters in a function's code: `AI_Output` (a spoken line), `B_Say` and `B_Say_Overlay` (a line by its name), `Info_AddChoice`, `Info_ClearChoices`, `AI_StopProcessInfos` (conversation ends), calls to other functions, and jumps. `Npc_KnowsInfo` in a topic's condition names an earlier topic.
 - 86% of the `AI_Output` lines belong to conversations the game can start. About 3,400 look unused by the rule above. About 1,900 are cutscenes, routines, events and object use.
 - Size of one topic with all its branches: half have up to 2 lines, 90% up to 11, 99% up to 34, the largest 131.
-- 1,951 of the 8,583 topics contain lines that replace each other.
+- 1,857 of the 8,583 topics contain lines that replace each other.
 - About 11,900 conditions decide what is said or offered, scenes outside conversations included. The rules below put about 5,500 of them (46%) in words. Most of the rest are counters and flags set outside conversations.
 - As built, measured in Chromium on a page of its own: reading the scripts takes 0.1 s and the speakers 0.5 s, as before. The conversations then take about 3 s in the background, never more than 50 ms at a time. In Node the index keeps about 70 MB, the scripts themselves included. The slowest conversation in the game takes about 60 ms to read, nearly all others under 10 ms.
 - `OU.BIN` (18.6 MB, same archive) holds the Czech text of every spoken line. Reading it takes about 0.1 s in Node.
@@ -118,6 +118,7 @@ Measured on the installed Steam version and the live project, 22–23 December 2
 - A spoken line's name in the script is its Crowdin key, ignoring case.
 - A line said by its name has up to seven strings in Crowdin, all in one file (`svm.d.json`, ID 16158, 2,081 strings): one for each group of voices with the same words. A string is named after one of its voices (`SVM_6_Weather`, 1,256 strings), after a group (`SVM_MaleVariant1_Weather`, 779), or after everyone (`SVM_Common_Weather`, 44; two have no form at all). Which voices each of the six groups stands for isn't written anywhere. It was worked out by comparing Crowdin's Czech texts with the subtitles of each voice. With that, 6,588 of the 6,590 lines that can be compared get the string with the game's own words.
 - 302 of these strings aren't said anywhere in the scripts by a fixed name.
+- Two sets of remarks have a page of their own instead of a dozen or more "maybe" rows in each conversation that may include them: the 28 amounts of gold, and what people say when Marvin has committed a crime (216 conversations may start with it).
 - For the 6,748 fixed-text choices in reachable conversations:
 
 | The choice's text in the script | Count | Its Crowdin string |

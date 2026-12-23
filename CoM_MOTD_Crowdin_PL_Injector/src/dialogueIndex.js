@@ -10,8 +10,9 @@
 
   // The functions that say a line in the character's own voice: B_Say(self, other, "$WEATHER").
   const SAY_SHARED = ['B_SAY', 'B_SAY_OVERLAY'];
-  // Says one of 28 amounts, depending on a number. Conversations are shown without it: there it would be 28 maybes.
-  const SAY_AMOUNT = 'B_SAY_GOLD';
+  // Remarks that conversations are shown without, because there they would be a dozen maybes or more: one of 28 amounts
+  // of gold, and what people say first (in 216 conversations) when Marvin has committed a crime.
+  const SAID_APART = ['B_SAY_GOLD', 'DIA_AMBIENT_NEWS_INFO'];
   /** "$WEATHER" -> "WEATHER"; null for any other text. */
   const sharedName = text => (text && text.trim()[0] === '$' ? text.trim().slice(1).toUpperCase() : null);
 
@@ -25,7 +26,7 @@
     const engine = new Map([['AI_OUTPUT', 'say'], ['INFO_ADDCHOICE', 'add'], ['INFO_CLEARCHOICES', 'clear'], ['AI_STOPPROCESSINFOS', 'stop']]
       .map(([name, kind]) => [id(name), kind]));
     const TRIA_NEXT = id('TRIA_NEXT'), C_INFO = id('C_INFO');
-    const saysShared = new Set(SAY_SHARED.map(id)), SAYS_AMOUNT = id(SAY_AMOUNT);
+    const saysShared = new Set(SAY_SHARED.map(id)), saidApart = new Set(SAID_APART.map(id));
     const start = script.address(fn);
     if (!script.isFunction(fn)) return [];
 
@@ -40,7 +41,7 @@
       const before = n => code[k - n];
       if (op === OP.BL) {
         const callee = script.functionAt(arg);
-        if (callee < 0 || callee === SAYS_AMOUNT) return null;
+        if (callee < 0 || saidApart.has(callee)) return null;
         if (saysShared.has(callee)) return lineAt(k, sharedName(constantText(before(1))));
         if (callee !== TRIA_NEXT) return { t: 'call', fn: callee };
         const npc = before(1);
@@ -423,7 +424,7 @@
     const id = script.indexOf;
     const [AI_OUTPUT, ADD_CHOICE, CLEAR, STOP] = ['AI_OUTPUT', 'INFO_ADDCHOICE', 'INFO_CLEARCHOICES', 'AI_STOPPROCESSINFOS'].map(id);
     const TRIA_NEXT = id('TRIA_NEXT'), OTHER = id('OTHER'), HERO = id('HERO'), RANDOM = id('HLP_RANDOM');
-    const saysShared = new Set(SAY_SHARED.map(id)), SAYS_AMOUNT = id(SAY_AMOUNT);
+    const saysShared = new Set(SAY_SHARED.map(id)), saidApart = new Set(SAID_APART.map(id));
     const HERO_VOICE = people.voiceAt(id('PC_HERO'));
     const C_INFO = id('C_INFO');
     const [INFO_NPC, INFO_FN, INFO_TEXT, INFO_IMPORTANT] = ['NPC', 'INFORMATION', 'DESCRIPTION', 'IMPORTANT'].map(n => id(`C_INFO.${n}`));
@@ -523,7 +524,7 @@
           else if (saysShared.has(callee)) {
             const name = sharedName(constantText(c));
             if (name) says(`$${name}`, a.arg, sharedAnswers, `SVM_${HERO_VOICE}_${name}`);
-          } else if (callee >= 0 && callee !== SAYS_AMOUNT) {
+          } else if (callee >= 0 && !saidApart.has(callee)) {
             refs.push(callee);
             children.push(callee);
             parentOf.push(fn);

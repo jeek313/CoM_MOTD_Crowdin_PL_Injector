@@ -138,6 +138,7 @@ test('real scripts: the index covers the lines many characters share, and knows 
     const isIt = s => s.t === 'line' && s.shared === name && (said++, noVoice += s.voice === null, true);
     assert.ok(places.length && places.some(p => some(index.conversation(p).steps, isIt)), `${name} isn't where the index says`);
   }
+  assert.ok(index.places('SVM_1_THEFT_CRIME').length <= 3, "crime remarks are in conversations again");
   // 247 conversations have this line; a string of one voice belongs only to the ones where that voice says it.
   const places = index.places('SVM_1_NoLearnNoPoints'), isIt = s => s.shared === 'NOLEARNNOPOINTS' && (s.voice === null || s.sameWords.includes(1));
   assert.ok(places.length < 247 && places.every(p => some(index.conversation(p).steps, isIt)), `${places.length} places`);

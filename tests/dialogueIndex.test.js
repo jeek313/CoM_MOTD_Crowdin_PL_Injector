@@ -566,6 +566,16 @@ test('amounts of gold are said by a function of their own, not in the conversati
   assert.equal(index.status('SVM_Common_GOLD_100'), 'trigger');
 });
 
+test("remarks about Marvin's crimes are a conversation of their own, not a part of every one that may start with them", async () => {
+  const index = await indexOf(w => {
+    w.parameter('DIA_AMBIENT_NEWS_INFO.SLF');
+    w.fn('DIA_AMBIENT_NEWS_INFO', [sayShared('DIA_AMBIENT_NEWS_INFO.SLF', 'THEFT_CRIME'), sayShared('DIA_AMBIENT_NEWS_INFO.SLF', 'CITY_CRIME')]);
+    w.topic('DIA_KURT_HELLO', { ...KURT, text: 'Ahoj', body: [call('DIA_AMBIENT_NEWS_INFO'), ...hello] });
+  });
+  assert.deepEqual(shape(index.conversation(index.places('DIA_Kurt_Hello_15_01')[0]).steps), ['01', 'topics']);
+  assert.deepEqual(ids(index.places('SVM_MaleVariant1_THEFT_CRIME')), ['DIA_AMBIENT_NEWS_INFO']);
+});
+
 test('a string with very many places is found without reading them all, and only once', async () => {
   const script = (() => {
     const w = createDialogueWorld();
