@@ -35,7 +35,7 @@ function fakeIndex(conversations = [TOPIC, ...SHARED, other('DIA_KURT_B', 'DIA_K
 
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(r => setImmediate(r)); };
 
-function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {} } = {}) {
+function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {}, loadNames = async () => false } = {}) {
   const known = new Map(), calls = [], renders = [], pending = [], frames = [], timers = [];
   let handlers = null, isManual = false, onFail = null;
   const idOf = key => `id:${key}`;
@@ -65,7 +65,12 @@ function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {}
     onChange: fn => listeners.push(fn), changed: () => listeners.forEach(fn => fn()),
   };
   const jumps = [];
+  const names = {
+    of: person => ({ en: `${person.name} (en)`, cs: person.name, pl: person.name }),
+    load: people => { calls.push(['names', ...new Set(people.filter(Boolean).map(p => p.name))]); return loadNames(); },
+  };
   const section = dialogue.create({
+    names,
     createUi: h => { handlers = h; return ui; },
     createJump: fail => { onFail = fail; return string => new Promise(done => jumps.push({ string, done })); },
     strings, engine,
@@ -86,6 +91,7 @@ function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {}
     manual: () => { isManual = true; }, fail: url => onFail(url),
     last: () => renders.at(-1), rows: () => renders.at(-1).view.rows, row: key => renders.at(-1).view.rows.find(r => r.key === key),
     requests: () => calls.filter(c => ['load', 'refresh', 'findCzech', 'polish'].includes(c[0])),
+    named: () => calls.filter(c => c[0] === 'names').map(c => c.slice(1)),
   };
 }
 
@@ -101,12 +107,49 @@ test('nothing is requested while the section is closed; opening it loads', async
   assert.equal(t.row('DIA_KURT_B_01_01').cs, 'cs DIA_KURT_B_01_01');
 });
 
+test('names are loaded for everyone in the conversation, and drawn when they arrive', async () => {
+  let arrive = null;
+  const t = setup({ loadNames: () => new Promise(done => { arrive = done; }) });
+  await t.select('DIA_KURT_A_01_01');
+  assert.deepEqual(t.named(), [['Kurt', 'Marvin']]);
+  assert.equal(t.row('DIA_KURT_A_01_01').who.en, 'Kurt (en)');
+  const drawn = t.renders.length, first = arrive;
+  first(true);
+  await t.flush();
+  assert.equal(t.renders.length, drawn + 1);
+  await t.select('DIA_KURT_A_01_09');
+  arrive(false); // nothing new: nothing to draw
+  const before = t.renders.length;
+  await t.flush();
+  assert.equal(t.renders.length, before);
+});
+
+test('names that arrive for a conversation no longer shown draw nothing', async () => {
+  const arrive = [];
+  const t = setup({ loadNames: () => new Promise(done => { arrive.push(done); }) });
+  await t.select('DIA_KURT_A_01_01');
+  await t.select('DIA_KURT_B_01_01');
+  const drawn = t.renders.length;
+  arrive[0](true);
+  await t.flush();
+  assert.equal(t.renders.length, drawn);
+  arrive[1](true);
+  await t.flush();
+  assert.equal(t.renders.length, drawn + 1);
+});
+
+test('no names are requested while the section is closed', async () => {
+  const t = setup({ isVisible: false });
+  await t.select('DIA_KURT_A_01_01');
+  assert.deepEqual(t.named(), []);
+});
+
 test('structure and speakers show before the texts', async () => {
   const t = setup();
   t.manual();
   await t.select('DIA_KURT_A_01_01');
   const first = t.row('DIA_KURT_A_01_01');
-  assert.deepEqual([first.who, first.loading, first.selected, first.cs], ['Kurt', true, true, '']);
+  assert.deepEqual([first.who.cs, first.loading, first.selected, first.cs], ['Kurt', true, true, '']);
   t.pending.forEach(p => p.resolve());
   await t.flush();
   assert.deepEqual([t.row('DIA_KURT_A_01_01').cs, t.row('DIA_KURT_A_01_01').loading], ['cs DIA_KURT_A_01_01', false]);

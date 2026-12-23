@@ -62,14 +62,14 @@
       if (!classCache.has(parent)) classCache.set(parent, classOf(parent));
       return classCache.get(parent);
     };
-    const npcs = new Map();        // instance index -> {name, instance, voice}
+    const npcs = new Map();        // instance index -> {name, nameKey, instance, voice}
     const infoNpcByFn = new Map(); // information function index -> npc instance index
     for (let i = 0; i < script.count; i++) {
       if (!script.isInstance(i)) continue;
       const cls = classOfParent(i);
       if (cls !== C_NPC && cls !== C_INFO) continue;
       const stack = [];
-      let name = null, voice = null, npc = -1, fn = -1;
+      let name = null, nameKey = null, voice = null, npc = -1, fn = -1;
       bodyOf(i, (op, arg, index) => {
         if (op === OP.PUSHI || op === OP.PUSHV || op === OP.PUSHVV) { stack.push({ op, arg, index }); return; }
         if (op === OP.MOVI || op === OP.MOVS || op === OP.MOVVF) {
@@ -77,14 +77,17 @@
           if (target && value) {
             const t = target.op === OP.PUSHV || (target.op === OP.PUSHVV && target.index === 0) ? target.arg : -1;
             if (t === NPC_VOICE) voice = intValue(value) ?? voice;
-            else if (t === NPC_NAME && value.op === OP.PUSHV && script.type(value.arg) === T.STRING) name = (script.value(value.arg) || [null])[0];
+            else if (t === NPC_NAME && value.op === OP.PUSHV && script.type(value.arg) === T.STRING) {
+              name = (script.value(value.arg) || [null])[0];
+              nameKey = script.isNamed(value.arg) ? script.name(value.arg) : null;
+            }
             else if (t === INFO_NPC && value.op === OP.PUSHI) npc = value.arg;
             else if (t === INFO_FN && value.op === OP.PUSHI) fn = value.arg;
           }
         }
         stack.length = 0;
       });
-      if (cls === C_NPC) npcs.set(i, { name: name || script.name(i), instance: script.name(i), voice });
+      if (cls === C_NPC) npcs.set(i, { name: name || script.name(i), nameKey, instance: script.name(i), voice });
       else if (fn >= 0 && npc >= 0) infoNpcByFn.set(fn, npc);
       if (i % (yieldEvery * 10) === 0) await yieldFn();
     }
@@ -143,12 +146,12 @@
     }
 
     const heroIndex = id('PC_HERO');
-    const people = new Map(); // npc index -> frozen {name, instance, isHero}
+    const people = new Map(); // npc index -> frozen {name, instance, isHero, nameKey}; nameKey: the key of the name's string in Crowdin
     const person = i => {
       if (i < 0 || !npcs.has(i)) return null;
       if (!people.has(i)) {
         const n = npcs.get(i);
-        people.set(i, Object.freeze({ name: n.name, instance: n.instance, isHero: i === heroIndex }));
+        people.set(i, Object.freeze({ name: n.name, instance: n.instance, isHero: i === heroIndex, nameKey: n.nameKey }));
       }
       return people.get(i);
     };

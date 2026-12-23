@@ -30,7 +30,7 @@ function build(steps, { table = {}, conv = {}, ...input } = {}) {
   });
 }
 /** Rows in short: labels as text, lines as keys, choices as "> name"; two spaces per level. */
-const short = view => view.rows.map(r => '  '.repeat(r.indent) + (r.kind === 'line' ? `${r.who}: ${r.key}` : r.kind === 'choice' ? `> ${r.cs || r.gameText}` : `[${r.text}]`));
+const short = view => view.rows.map(r => '  '.repeat(r.indent) + (r.kind === 'line' ? `${r.who.cs}: ${r.key}` : r.kind === 'choice' ? `> ${r.cs || r.gameText}` : `[${r.text}]`));
 
 // Two answers, then the conversation goes on. The first choice shares its string with the spoken line; the second has its own.
 const TWO = [
@@ -52,7 +52,7 @@ test('a line: speaker, texts, status, voice and note', () => {
   }).rows;
   const { note, rowId, ...rest } = row;
   assert.deepEqual(rest, {
-    kind: 'line', key: 'DIA_Marvin_CantSleepRightNow_15_00', id: '9', who: 'Marvin', en: 'No time to sleep!', cs: 'Není čas na spánek!', pl: 'Nie czas na sen!',
+    kind: 'line', key: 'DIA_Marvin_CantSleepRightNow_15_00', id: '9', who: { en: 'Marvin', cs: 'Marvin', pl: 'Marvin' }, en: 'No time to sleep!', cs: 'Není čas na spánek!', pl: 'Nie czas na sen!',
     status: 'translated', indent: 0, selected: false, chip: null, voice: 15, loading: false,
   });
   assert.equal(typeof rowId, 'string');
@@ -122,7 +122,7 @@ test('a branch without lines has no arrow, and says what happens instead', () =>
 test('an open branch starts with the spoken line; same string: chip "Same as choice string"', () => {
   const rows = two({ selectedId: '2' }).rows;
   const at = rows.findIndex(r => r.optionId === 'm0.0');
-  assert.deepEqual([rows[at].id, rows[at + 1].id, rows[at + 1].who, rows[at + 1].chip], ['2', '2', 'Marvin', 'Same as choice string']);
+  assert.deepEqual([rows[at].id, rows[at + 1].id, rows[at + 1].who.cs, rows[at + 1].chip], ['2', '2', 'Marvin', 'Same as choice string']);
   assert.equal(rows[at + 2].chip, null);
 });
 
@@ -211,13 +211,31 @@ test('indent stops growing at four levels', () => {
 test('two different characters with one name are numbered', () => {
   const guard = n => ({ name: 'Zvědavý strážný', instance: `MOLERATGUARD_0${n}`, isHero: false });
   const view = build([line('A', guard(1)), oneOf([null, line('B', guard(2))]), line('C', guard(1)), line('D'), TOPICS], { conv: { npc: guard(2) } });
-  assert.deepEqual(view.rows.filter(r => r.kind === 'line').map(r => r.who), ['Zvědavý strážný 1', 'Zvědavý strážný 2', 'Zvědavý strážný 1', 'Kurt']);
+  assert.deepEqual(view.rows.filter(r => r.kind === 'line').map(r => r.who.cs), ['Zvědavý strážný 1', 'Zvědavý strážný 2', 'Zvědavý strážný 1', 'Kurt']);
   assert.equal(view.header.title, 'Zvědavý strážný 2');
   assert.equal(view.rows.at(-1).text, 'Back to Zvědavý strážný 2\'s other topics');
 });
 
 test('a line whose speaker is unknown has no name', () => {
-  assert.equal(build([line('A', null, null)]).rows[0].who, '');
+  assert.equal(build([line('A', null, null)]).rows[0].who, null);
+});
+
+const IN_ENGLISH = { 'Zvědavý strážný': { en: 'Curious Guard', cs: 'Zvědavý strážný', pl: 'Ciekawski strażnik' }, 'Horlivý vlk': { en: 'Eager Wolf Son', cs: 'Horlivý Vlčí syn', pl: 'Gorliwy Wilczy Syn' } };
+const names = person => IN_ENGLISH[person.name] || { en: person.name, cs: person.name, pl: person.name };
+
+test('names in each language, numbered the same everywhere', () => {
+  const guard = n => ({ name: 'Zvědavý strážný', instance: `MOLERATGUARD_0${n}`, isHero: false });
+  const { rows } = build([line('A', guard(1)), line('B', guard(2)), marvin('C')], { names });
+  assert.deepEqual(rows.filter(r => r.kind === 'line').map(r => r.who), [
+    { en: 'Curious Guard 1', cs: 'Zvědavý strážný 1', pl: 'Ciekawski strażnik 1' }, { en: 'Curious Guard 2', cs: 'Zvědavý strážný 2', pl: 'Ciekawski strażnik 2' }, { en: 'Marvin', cs: 'Marvin', pl: 'Marvin' }]);
+});
+
+test('the header and labels use the English name', () => {
+  const wolf = { name: 'Horlivý vlk', instance: 'DJG_12350', isHero: false };
+  const view = build([line('A', wolf), TOPICS], { names, conv: { npc: wolf, npcStarts: true } });
+  assert.equal(view.header.title, 'Eager Wolf Son starts this conversation');
+  assert.equal(view.rows.at(-1).text, 'Back to Eager Wolf Son\'s other topics');
+  assert.equal(build([line('A', wolf)], { names, conv: { npc: wolf } }).header.title, 'Eager Wolf Son');
 });
 
 test('header: "Kurt" with the topic, or "Kurt starts this conversation", or the trigger and its quest', () => {

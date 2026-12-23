@@ -77,6 +77,8 @@
     .cell + .cell { color: var(--muted); font-size: 12.5px; }
     .cell + .cell[data-lang="cs"] { font-style: italic; }
     .who { font-weight: 500; }
+    .again { display: none; } /* stacked: the same name as in the first language */
+    .cols .again { display: inline; }
     .dim, .missing { color: var(--muted); }
     .missing { font-style: italic; }
     .chip { display: inline-block; font-size: 11px; font-weight: 500; font-style: normal; line-height: 16px; padding: 0 5px; margin-inline-end: 4px;
@@ -276,16 +278,21 @@
       return node;
     }
 
+    /** Who says a line, in one language. */
+    function nameIn(who, lang, first) {
+      return who ? el('span', who[lang] === who[first] && lang !== first ? 'who again' : 'who', `${who[lang]}: `) : null;
+    }
+
     /** The texts of a line or choice, one cell per language. @param before, after  what goes into the first cell */
     function cells(row, before, after) {
-      const langs = shownLanguages().map(([id]) => id);
+      const langs = shownLanguages().map(([id]) => id), [first] = langs;
       if (!row.id && !row.loading) { // no string in Crowdin: the game's own text, in Czech
         const at = Math.max(0, langs.indexOf('cs'));
         const text = row.kind === 'choice' ? [row.gameText] : [row.key, ' · Not found in Crowdin'];
-        return langs.map((lang, i) => el('span', 'cell', ...(i === 0 ? before : []), ...(i === at ? text : []), ...(i === 0 ? after : [])));
+        return langs.map((lang, i) => el('span', 'cell', ...(i === 0 ? before : []), i === at ? nameIn(row.who, lang, lang) : null, ...(i === at ? text : []), ...(i === 0 ? after : [])));
       }
       return langs.map((lang, i) => {
-        const cell = el('span', 'cell', ...(i === 0 ? before : []), textOf(row, lang), ...(i === 0 ? after : []));
+        const cell = el('span', 'cell', ...(i === 0 ? before : []), nameIn(row.who, lang, first), textOf(row, lang), ...(i === 0 ? after : []));
         cell.setAttribute('data-lang', lang);
         return cell;
       });
@@ -304,7 +311,7 @@
     function lineRow(row, isPlaying, hasRecording) {
       const play = button(isPlaying ? 'p on' : 'p', isPlaying ? 'Pause' : 'Play the Polish recording', () => handlers.onPlay(row.key, row.voice), icon(isPlaying ? ICON.pause : ICON.play));
       if (!hasRecording) { play.disabled = true; play.title = 'No recording'; }
-      return textRow(row, play, row.who ? [el('span', 'who', `${row.who}:`), ' '] : [], row.chip ? [' ', el('span', 'chip', row.chip)] : [], null);
+      return textRow(row, play, [], row.chip ? [' ', el('span', 'chip', row.chip)] : [], null);
     }
 
     function choiceRow(row) {

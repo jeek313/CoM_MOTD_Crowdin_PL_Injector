@@ -17,6 +17,7 @@
    * @param {(handlers: object) => object} deps.createUi                    see dialogueUi.create
    * @param {(onFail: (url: string) => void) => Function} deps.createJump   gives lineJump's jump(string)
    * @param {object} deps.strings                                           from crowdinStrings
+   * @param {object} deps.names                                             from characterNames
    * @param {object} deps.engine                                            from playback, the section's own
    * @param {(key: string) => boolean} deps.hasRecording
    * @param {(key: string, voice: number|null) => Promise<object|null>} deps.loadAudio
@@ -25,7 +26,7 @@
    * @param {(fn: () => void) => void} deps.frame                           requestAnimationFrame
    * @param {(ms: number) => Promise<void>} deps.wait
    */
-  function create({ createUi, createJump, strings, engine, hasRecording, loadAudio, onPlay, onAction, frame, wait }) {
+  function create({ createUi, createJump, strings, names, engine, hasRecording, loadAudio, onPlay, onAction, frame, wait }) {
     let index = null;
     let notice = null;         // why there is no index
     let isVisible = false;
@@ -82,7 +83,7 @@
       if (isLooking) return { id: null, header: null, rows: [], message: messages.dialogue.LOOKING, needPolish: [] };
       return dialogueView.build({
         conversation, status, get: lineString, resolve, polish: id => polish.get(id), selectedId: current.stringId, selectedKey: current.key,
-        toggled, places: { index: at, count: places.length }, questTitle: index.questTitle, isLoading: !isLoaded,
+        toggled, places: { index: at, count: places.length }, questTitle: index.questTitle, names: names.of, isLoading: !isLoaded,
       });
     }
 
@@ -110,6 +111,7 @@
       const { lines, links } = partsOf(shown.conversation);
       const prefixes = crowdinStrings.prefixesFor([current.key, ...lines.map(l => (l.shared ? `$${l.shared}` : l.key)), ...links.flatMap(l => l.names)]);
       shown.hasFailed = false;
+      names.load([shown.conversation.npc, ...lines.map(l => l.who)]).then(isNew => { if (isNew && isCurrent()) drawSoon(); });
       try {
         await Promise.all(prefixes.map(p => strings.load([p], { force }).then(() => { if (isCurrent()) drawSoon(); })));
       } catch (err) {

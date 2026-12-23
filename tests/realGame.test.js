@@ -44,7 +44,7 @@ test('real scripts: speakers of known lines', { skip: skipScripts }, async () =>
   const took = Date.now() - t0;
   assert.ok(took < 6000, `speakers took ${took} ms`);
   assert.ok(map.lines >= 32000, `lines ${map.lines}`);
-  assert.deepEqual(map.speakerOf('DIA_FREDRIK_ARMOURBUY_15_01.WAV'), { name: 'Marvin', instance: 'PC_HERO', isHero: true });
+  assert.deepEqual(map.speakerOf('DIA_FREDRIK_ARMOURBUY_15_01.WAV'), { name: 'Marvin', instance: 'PC_HERO', isHero: true, nameKey: 'NPCNAME_HERO' });
   assert.equal(map.speakerOf('DIA_FREDRIK_ARMOURSALE_03_02.WAV').name, 'Petra');
   assert.equal(map.speakerOf('DIA_FREDRIK_AFTERBASTIAN_KNOWJORN_03_02.WAV').name, 'Petra');
   assert.ok(map.charactersWithVoice(18).includes('Albyn'));

@@ -3,7 +3,7 @@
   'use strict';
   const NS = root.CoMPL;
   const { util, gameFolder, voiceIndex, audio, polishText, playback, crowdinPage, playerUi, messages, speakers, scriptFile, dialogueIndex, triggerNotes,
-    crowdinStrings, lineJump, dialogueUi, dialogue } = NS;
+    crowdinStrings, characterNames, lineJump, dialogueUi, dialogue } = NS;
   const doc = root.document;
   const LOG = '[CoM_MOTD_Crowdin_PL_Injector]';
   const LAST_VOICE_KEY = 'CoM_MOTD_PL.lastVoice';
@@ -41,6 +41,11 @@
 
   const ui = playerUi.createPlayerUi(doc, { onToggle, onSeek, onVoiceStep, onVoicePick, onAction });
 
+  // For names and for Side-by-Side. The section has its own, which drops its requests when the section closes.
+  const polishOnly = polishText.createPolishTextService({ fetchFn, cookieFn: () => doc.cookie, domFallbackFn: () => null });
+  const lookups = crowdinStrings.create({ fetchFn, cookieFn: () => doc.cookie, polish: polishOnly });
+  const names = characterNames.create({ strings: lookups });
+
   const section = createSection();
 
   // ---------- the Dialogue section ----------
@@ -48,7 +53,6 @@
   /** The section, or null if it can't be made: the player works without it. */
   function createSection() {
     try {
-      const polishOnly = polishText.createPolishTextService({ fetchFn, cookieFn: () => doc.cookie, domFallbackFn: () => null });
       const strings = crowdinStrings.create({ fetchFn, cookieFn: () => doc.cookie, polish: polishOnly });
       const wait = ms => new Promise(done => root.setTimeout(done, ms));
       const isOwn = target => target === ui.host || section.ui.owns(target);
@@ -56,6 +60,7 @@
         createUi: handlers => dialogueUi.create(doc, handlers),
         createJump: onFail => lineJump.create({ doc, page: crowdinPage, bridge: lineJump.createBridge(doc), strings, wait, onFail, isOwn }).jump,
         strings,
+        names,
         engine: playback.createPlaybackEngine(),
         hasRecording: key => !!index && index.resolve(key).length > 0,
         loadAudio: async (key, voice) => {

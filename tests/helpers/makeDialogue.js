@@ -141,9 +141,10 @@ function createDialogueWorld() {
 
   const world = {
     builder: b, id, fnId, callFn,
+    /** @param display  the name, or {constant: name} */
     npc(name, display, voice) {
       return instance(name, C_NPC, () => {
-        assign(() => b.op(o.PUSHV, b.literal(display)), 'C_NPC.NAME', o.MOVS);
+        assign(() => text(display), 'C_NPC.NAME', o.MOVS);
         assign(() => b.op(o.PUSHI, voice), 'C_NPC.VOICE', o.MOVI);
       });
     },

@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { buildScenario } = require('./helpers/makeDat.js');
+const { createDialogueWorld } = require('./helpers/makeDialogue.js');
 const scriptFile = require('../CoM_MOTD_Crowdin_PL_Injector/src/scriptFile.js');
 const speakers = require('../CoM_MOTD_Crowdin_PL_Injector/src/speakers.js');
 
@@ -10,7 +11,7 @@ const analyzeScenario = () => speakers.analyze(scriptFile.parse(scenarioBytes().
 
 test('hero lines (spoken by "other") belong to Marvin', async () => {
   const map = await analyzeScenario();
-  assert.deepEqual(map.speakerOf('DIA_FREDRIK_ARMOURBUY_15_01.WAV'), { name: 'Marvin', instance: 'PC_HERO', isHero: true });
+  assert.deepEqual(map.speakerOf('DIA_FREDRIK_ARMOURBUY_15_01.WAV'), { name: 'Marvin', instance: 'PC_HERO', isHero: true, nameKey: null });
 });
 
 test('"self" lines belong to the dialog NPC, also after an early return', async () => {
@@ -102,8 +103,19 @@ test('describe shortens long character lists', () => {
 test('people and voices by symbol', async () => {
   const script = scriptFile.parse(scenarioBytes().buffer, 'windows-1250');
   const map = await speakers.analyze(script);
-  assert.deepEqual(map.personAt(script.indexOf('NONE_2_ALBYN')), { name: 'Albyn', instance: 'NONE_2_ALBYN', isHero: false });
+  assert.deepEqual(map.personAt(script.indexOf('NONE_2_ALBYN')), { name: 'Albyn', instance: 'NONE_2_ALBYN', isHero: false, nameKey: null });
   assert.equal(map.voiceAt(script.indexOf('NONE_2_ALBYN')), 18);
   assert.equal(map.personAt(script.indexOf('C_NPC')), null);
   assert.equal(map.voiceAt(-1), null);
+});
+
+test('a person knows the constant their name comes from', async () => {
+  const w = createDialogueWorld();
+  w.constant('NPCNAME_KURT', 'Kurt');
+  w.npc('BAU_701_KURT', { constant: 'NPCNAME_KURT' }, 1);
+  w.npc('BAU_702_JORN', 'Jorn', 3);
+  const s = w.script(), people = await speakers.analyze(s);
+  assert.equal(people.personAt(s.indexOf('BAU_701_KURT')).name, 'Kurt');
+  assert.equal(people.personAt(s.indexOf('BAU_701_KURT')).nameKey, 'NPCNAME_KURT');
+  assert.equal(people.personAt(s.indexOf('BAU_702_JORN')).nameKey, null);
 });

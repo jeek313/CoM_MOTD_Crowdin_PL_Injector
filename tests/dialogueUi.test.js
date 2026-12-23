@@ -5,8 +5,9 @@ const dialogueUi = require('../CoM_MOTD_Crowdin_PL_Injector/src/dialogueUi.js');
 const crowdinPage = require('../CoM_MOTD_Crowdin_PL_Injector/src/crowdinPage.js');
 const { fakeDom } = require('./helpers/fakeDom.js');
 
+const same = name => ({ en: name, cs: name, pl: name });
 const line = (n, more = {}) => ({
-  kind: 'line', rowId: `main/${n}`, key: `K_${n}`, id: String(n), who: 'Kurt', en: `en ${n}`, cs: `cs ${n}`, pl: `pl ${n}`, status: 'approved', indent: 0, selected: false, chip: null, note: null, voice: 7, loading: false, ...more,
+  kind: 'line', rowId: `main/${n}`, key: `K_${n}`, id: String(n), who: same('Kurt'), en: `en ${n}`, cs: `cs ${n}`, pl: `pl ${n}`, status: 'approved', indent: 0, selected: false, chip: null, note: null, voice: 7, loading: false, ...more,
 });
 const choice = (n, more = {}) => ({
   kind: 'choice', rowId: `m0.${n}`, optionId: `m0.${n}`, id: `c${n}`, en: `en c${n}`, cs: `cs c${n}`, pl: `pl c${n}`, status: 'approved', indent: 0, selected: false, open: false, summary: '+2 lines', warning: null, gameText: null, ...more,
@@ -212,11 +213,25 @@ test('a click on a row calls onLine; on a dimmed choice it does not', () => {
 
 test('a line: speaker, chip, note, approval mark', () => {
   const { ui, rowOf } = setup();
-  ui.render(viewOf([line(1, { chip: 'Same as choice string', note: 'Marvin uses a bed' }), line(2, { status: 'translated' }), line(3, { status: 'untranslated', cs: '' }), line(4, { who: '' })]), {});
+  ui.render(viewOf([line(1, { chip: 'Same as choice string', note: 'Marvin uses a bed' }), line(2, { status: 'translated' }), line(3, { status: 'untranslated', cs: '' }), line(4, { who: null })]), {});
   assert.match(rowOf('main/1').textContent, /Marvin uses a bed.*Kurt:.*en 1.*Same as choice string/);
   assert.deepEqual([1, 2, 3].map(n => rowOf(`main/${n}`).querySelector('.ok').getAttribute('aria-label')), ['Approved', 'Translated, not approved', 'Not translated']);
   assert.match(rowOf('main/3').textContent, /Not translated/);
   assert.doesNotMatch(rowOf('main/4').textContent, /:/);
+});
+
+test('the name is in every column; stacked it is there again only where it differs from the first', () => {
+  const { ui, rowOf, press } = setup();
+  const wolf = { en: 'Eager Wolf Son', cs: 'Horlivý Vlčí syn', pl: 'Gorliwy Wilczy Syn' };
+  ui.render(viewOf([line(1, { who: wolf }), line(2, { who: same('Marvin') }), line(3, { who: { ...wolf, pl: wolf.en } })]), {});
+  const cells = n => rowOf(`main/${n}`).querySelectorAll('.cell').map(c => c.textContent);
+  /** Names that only show in columns. */
+  const repeated = n => rowOf(`main/${n}`).querySelectorAll('.cell').map(c => c.querySelector('.who').classList.contains('again'));
+  assert.deepEqual(cells(1), ['Eager Wolf Son: en 1', 'Horlivý Vlčí syn: cs 1', 'Gorliwy Wilczy Syn: pl 1']);
+  assert.deepEqual(cells(2), ['Marvin: en 2', 'Marvin: cs 2', 'Marvin: pl 2']);
+  assert.deepEqual([1, 2, 3].map(repeated), [[false, false, false], [false, true, true], [false, false, true]]);
+  press('English'); // off: Czech is the first one now
+  assert.deepEqual([1, 2, 3].map(repeated), [[false, false], [false, true], [false, false]]);
 });
 
 test('a choice: chip, arrow, size, warning', () => {

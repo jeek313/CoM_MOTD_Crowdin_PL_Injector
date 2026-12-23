@@ -45,7 +45,7 @@ test('real scripts: the molerat cutscene\'s three choices', { skip }, async () =
 test('real scripts: a plain topic', { skip }, async () => {
   const steps = await stepsFrom('DIA_KURT_Q104_JORN_INFO', 'BAU_701_KURT');
   assert.deepEqual(steps.map(s => s.t), ['line', 'line', 'line', 'line', 'topics']);
-  assert.deepEqual(steps.slice(0, 2).map(s => [s.key, s.who.name]), [['DIA_Kurt_Q104_Jorn_701_01', 'Kurt'], ['DIA_Kurt_Q104_Jorn_15_02', 'Marvin']]);
+  assert.deepEqual(steps.slice(0, 2).map(s => [s.key, s.who.name, s.who.nameKey]), [['DIA_Kurt_Q104_Jorn_701_01', 'Kurt', 'NPCNAME_KURT'], ['DIA_Kurt_Q104_Jorn_15_02', 'Marvin', 'NPCNAME_HERO']]);
 });
 
 test('real scripts: branches rejoin, then choices inside the conversation', { skip }, async () => {

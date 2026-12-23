@@ -52,8 +52,10 @@
   /** Every line of a conversation, in order. */
   const linesIn = steps => steps.flatMap(s => (s.t === 'line' ? [s] : (s.options || []).flatMap(o => linesIn(o.steps))));
 
-  /** Names for the characters of a conversation. Different ones with the same name get numbers. */
-  function createNames(steps) {
+  const sameEverywhere = person => ({ en: person.name, cs: person.name, pl: person.name });
+
+  /** Names in each language for the characters of a conversation. Different ones with the same name get numbers. */
+  function createNames(steps, names) {
     const known = new Map(); // name -> instances, in the order they speak
     for (const { who } of linesIn(steps)) {
       if (!who) continue;
@@ -61,9 +63,10 @@
       if (!known.get(who.name).includes(who.instance)) known.get(who.name).push(who.instance);
     }
     return who => {
-      if (!who) return '';
-      const same = known.get(who.name) || [], at = same.indexOf(who.instance);
-      return same.length > 1 && at >= 0 ? `${who.name} ${at + 1}` : who.name;
+      if (!who) return null;
+      const same = known.get(who.name) || [], at = same.indexOf(who.instance), number = same.length > 1 && at >= 0 ? ` ${at + 1}` : '';
+      const { en, cs, pl } = names(who);
+      return { en: en + number, cs: cs + number, pl: pl + number };
     };
   }
 
@@ -79,17 +82,18 @@
    * @param {Map<string, boolean>} input.toggled  branches the user opened or closed
    * @param {{index: number, count: number}} input.places
    * @param {(code: string) => string|null} input.questTitle
+   * @param {(person: object) => {en: string, cs: string, pl: string}} [input.names]  the characters' names in each language
    * @param {boolean} [input.isLoading]       whether texts are still on their way
    */
   function build(input) {
-    const { conversation, status, get, resolve, polish, selectedId, toggled, places, questTitle, isLoading = false } = input;
+    const { conversation, status, get, resolve, polish, selectedId, toggled, places, questTitle, names = sameEverywhere, isLoading = false } = input;
     const selectedKey = normalize(input.selectedKey);
     const message = MESSAGES[status] || null;
     if (!conversation || !WITH_ROWS.has(status)) return { id: null, header: null, rows: [], message, needPolish: [] };
 
     const { place, npc, steps } = conversation;
     const isTopic = place.kind === 'topic', hasChoices = steps.some(function asks(s) { return s.t === 'choices' || (s.options || []).some(o => o.steps.some(asks)); });
-    const nameOf = createNames(steps);
+    const namesOf = createNames(steps, names), npcName = npc ? namesOf(npc).en : '';
     const rows = [], needPolish = new Set();
 
     const stringOf = links => (links ? resolve(links) : null);
@@ -112,7 +116,7 @@
       if (step.t === 'end') return isTopic || hasChoices ? 'Conversation ends' : '';
       if (step.t === 'back') return 'Back to the choices above';
       if (step.t !== 'topics' || !isTopic) return '';
-      return npc ? `Back to ${nameOf(npc)}'s other topics` : 'Back to the other topics';
+      return npc ? `Back to ${npcName}'s other topics` : 'Back to the other topics';
     }
 
     const holdsSelected = inside => inside.some(s => (s.t === 'line' ? isLineSelected(s)
@@ -174,7 +178,7 @@
       // The recording is the speaker's. When their voice isn't known, it is one that says this string.
       const key = step.shared && step.voice === null && string ? string.key : step.key;
       rows.push({
-        kind: 'line', rowId, key, ...texts(string), who: nameOf(step.who), indent: Math.min(indent, DEEPEST), selected: isLineSelected(step),
+        kind: 'line', rowId, key, ...texts(string), who: namesOf(step.who), indent: Math.min(indent, DEEPEST), selected: isLineSelected(step),
         chip: string && string.id === chosen ? SAME : null, note: triggerNotes.lineNote(step.key), voice: step.voice, loading: !string && isLoading,
       });
     }
@@ -233,9 +237,8 @@
         const { text, quest, name } = triggerNotes.header(place.name, questTitle);
         return { title: text, detail: [quest && `Quest “${quest}”`, name].filter(Boolean).join(' · '), place: where };
       }
-      const who = nameOf(npc);
-      if (conversation.npcStarts) return { title: who ? `${who} starts this conversation` : 'Conversation', detail: '', place: where };
-      return { title: who || 'Conversation', detail: conversation.topic ? `Topic ${wording([conversation.topic], resolve)}` : '', place: where };
+      if (conversation.npcStarts) return { title: npc ? `${npcName} starts this conversation` : 'Conversation', detail: '', place: where };
+      return { title: npcName || 'Conversation', detail: conversation.topic ? `Topic ${wording([conversation.topic], resolve)}` : '', place: where };
     }
   }
 

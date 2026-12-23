@@ -27,6 +27,7 @@
         "src/gameFolder.js",
         "src/polishText.js",
         "src/crowdinStrings.js",
+        "src/characterNames.js",
         "src/dialogueView.js",
         "src/playback.js",
         "src/crowdinPage.js",
