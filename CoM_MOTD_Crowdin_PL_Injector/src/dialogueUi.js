@@ -87,9 +87,10 @@
     .cell { display: block; }
     .cell + .cell { color: var(--muted); font-size: 12.5px; }
     .cell + .cell[data-lang="cs"] { font-style: italic; }
-    .who { font-weight: 500; }
-    .again { display: none; } /* stacked: the same name as in the first language */
-    .cols .again { display: inline; }
+    .who { display: block; font-size: 12px; font-weight: 500; font-style: normal; line-height: 16px; color: var(--muted); hyphens: manual; } /* above the text, as in Side-by-Side */
+    /* Stacked, all names are in one line above the first text; in columns each has its own. */
+    .who.column, .cols .more { display: none; }
+    .cols .who.column { display: block; }
     .dim, .missing { color: var(--muted); }
     .missing { font-style: italic; }
     /* The text box is as tall as its text: a hidden copy behind it takes the space. */
@@ -343,21 +344,24 @@
       return node;
     }
 
-    /** Who says a line, in one language. */
-    function nameIn(who, lang, first) {
-      return who ? el('span', who[lang] === who[first] && lang !== first ? 'who again' : 'who', `${who[lang]}: `) : null;
+    /** Who says a line, in one of the languages shown. */
+    function nameIn(who, lang, langs) {
+      if (!who) return null;
+      if (lang !== langs[0]) return el('span', 'who column', who[lang]);
+      const others = [...new Set(langs.map(one => who[one]))].slice(1);
+      return el('span', 'who', who[lang], others.length ? el('span', 'more', ` · ${others.join(' · ')}`) : null);
     }
 
     /** The texts of a line or choice, one cell per language. @param before, after  what goes into the first cell */
     function cells(row, before, after) {
-      const langs = shownLanguages().map(([id]) => id), [first] = langs;
+      const langs = shownLanguages().map(([id]) => id);
       if (!row.id && !row.loading) { // no string in Crowdin: the game's own text, in Czech
         const at = Math.max(0, langs.indexOf('cs'));
         const text = row.kind === 'choice' ? [row.gameText] : [row.key, ' · Not found in Crowdin'];
-        return langs.map((lang, i) => el('span', 'cell', ...(i === 0 ? before : []), i === at ? nameIn(row.who, lang, lang) : null, ...(i === at ? text : []), ...(i === 0 ? after : [])));
+        return langs.map((lang, i) => el('span', 'cell', ...(i === 0 ? before : []), i === at ? nameIn(row.who, lang, [lang]) : null, ...(i === at ? text : []), ...(i === 0 ? after : [])));
       }
       return langs.map((lang, i) => {
-        const cell = el('span', 'cell', ...(i === 0 ? before : []), nameIn(row.who, lang, first), textOf(row, lang), ...(i === 0 ? after : []));
+        const cell = el('span', 'cell', ...(i === 0 ? before : []), nameIn(row.who, lang, langs), textOf(row, lang), ...(i === 0 ? after : []));
         cell.setAttribute('data-lang', lang);
         return cell;
       });

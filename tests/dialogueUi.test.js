@@ -214,24 +214,28 @@ test('a click on a row calls onLine; on a dimmed choice it does not', () => {
 test('a line: speaker, chip, note, approval mark', () => {
   const { ui, rowOf } = setup();
   ui.render(viewOf([line(1, { chip: 'Same as choice string', note: 'Marvin uses a bed' }), line(2, { status: 'translated' }), line(3, { status: 'untranslated', cs: '' }), line(4, { who: null })]), {});
-  assert.match(rowOf('main/1').textContent, /Marvin uses a bed.*Kurt:.*en 1.*Same as choice string/);
+  assert.match(rowOf('main/1').textContent, /Marvin uses a bed.*Kurt.*en 1.*Same as choice string/);
   assert.deepEqual([1, 2, 3].map(n => rowOf(`main/${n}`).querySelector('.ok').getAttribute('aria-label')), ['Approved', 'Translated, not approved', 'Not translated']);
   assert.match(rowOf('main/3').textContent, /Not translated/);
-  assert.doesNotMatch(rowOf('main/4').textContent, /:/);
+  assert.equal(rowOf('main/4').querySelector('.who'), null); // no empty line above the text
 });
 
-test('the name is in every column; stacked it is there again only where it differs from the first', () => {
+test('columns: each has the name in its language above the text; stacked: one line above the texts with every different name', () => {
   const { ui, rowOf, press } = setup();
   const wolf = { en: 'Eager Wolf Son', cs: 'Horlivý Vlčí syn', pl: 'Gorliwy Wilczy Syn' };
   ui.render(viewOf([line(1, { who: wolf }), line(2, { who: same('Marvin') }), line(3, { who: { ...wolf, pl: wolf.en } })]), {});
-  const cells = n => rowOf(`main/${n}`).querySelectorAll('.cell').map(c => c.textContent);
-  /** Names that only show in columns. */
-  const repeated = n => rowOf(`main/${n}`).querySelectorAll('.cell').map(c => c.querySelector('.who').classList.contains('again'));
-  assert.deepEqual(cells(1), ['Eager Wolf Son: en 1', 'Horlivý Vlčí syn: cs 1', 'Gorliwy Wilczy Syn: pl 1']);
-  assert.deepEqual(cells(2), ['Marvin: en 2', 'Marvin: cs 2', 'Marvin: pl 2']);
-  assert.deepEqual([1, 2, 3].map(repeated), [[false, false, false], [false, true, true], [false, false, true]]);
+  const cells = n => rowOf(`main/${n}`).querySelectorAll('.cell');
+  const inColumns = n => cells(n).map(c => { const [who, text] = c.children; return [who.childNodes[0].textContent, text.textContent]; });
+  /** Without what only shows in columns. */
+  const stacked = n => cells(n).map(c => c.querySelector('.who')).filter(who => !who.classList.contains('column')).map(who => who.textContent);
+  /** What only shows when stacked. */
+  const more = n => rowOf(`main/${n}`).querySelectorAll('.more').map(part => part.textContent);
+  assert.deepEqual(inColumns(1), [['Eager Wolf Son', 'en 1'], ['Horlivý Vlčí syn', 'cs 1'], ['Gorliwy Wilczy Syn', 'pl 1']]);
+  assert.deepEqual(inColumns(2), [['Marvin', 'en 2'], ['Marvin', 'cs 2'], ['Marvin', 'pl 2']]);
+  assert.deepEqual([1, 2, 3].map(stacked), [['Eager Wolf Son · Horlivý Vlčí syn · Gorliwy Wilczy Syn'], ['Marvin'], ['Eager Wolf Son · Horlivý Vlčí syn']]);
+  assert.deepEqual([1, 2, 3].map(more), [[' · Horlivý Vlčí syn · Gorliwy Wilczy Syn'], [], [' · Horlivý Vlčí syn']]);
   press('English'); // off: Czech is the first one now
-  assert.deepEqual([1, 2, 3].map(repeated), [[false, false], [false, true], [false, false]]);
+  assert.deepEqual([1, 2, 3].map(stacked), [['Horlivý Vlčí syn · Gorliwy Wilczy Syn'], ['Marvin'], ['Horlivý Vlčí syn · Eager Wolf Son']]);
 });
 
 test('percentages at the title: "100% · 96%", in words in the tooltip; "…" until they are there', () => {

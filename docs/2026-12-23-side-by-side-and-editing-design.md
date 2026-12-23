@@ -79,8 +79,8 @@ The user likes the Dialogue section's compact player and wants the same convenie
 
 - A character's name in the scripts is a named constant whose name is the string's key in Crowdin (`NpcName_Ewald`, `NAME_WOLFSON`). That gives the English, Polish and current Czech name.
 - Side-by-Side: above the text in every column.
-- Dialogue, in columns: before the text in every column, as in the Czech one today ("Eager Wolf Son: …").
-- **(my call)** Dialogue, stacked: before the first language's text, and before the others only where the name is different, so "Marvin:" isn't repeated three times.
+- Dialogue, in columns: the same as in Side-by-Side, above the text in every column (the user's wish after seeing both; before, it was "Eager Wolf Son: …" in the same line).
+- **(my call)** Dialogue, stacked: one line above the texts, with each different name once: "Eager Wolf Son · Horlivý Vlčí syn · Gorliwy Wilczy Syn", or just "Marvin". A name above each text made six lines of most rows, because most characters have a different name in each language.
 - **(my call)** Until the names arrive, and for the few that have no string in Crowdin, the game's own (Czech) name is shown everywhere.
 - **(my call)** The section's title and labels use the English name: "Eager Wolf Son starts this conversation". Conditions ("if Blake is dead") keep the game's names, as now.
 - Names that need a number ("Guard 1", "Guard 2") have the same number in every language.
