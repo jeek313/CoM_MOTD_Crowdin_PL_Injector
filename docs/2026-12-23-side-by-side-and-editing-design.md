@@ -2,7 +2,7 @@
 
 Date: 2026-12-23
 Extension: **CoM_MOTD_Crowdin_PL_Injector**, planned for version 2.1 together with the Dialogue section
-Status: waiting for the user's approval
+Status: approved by the user on 2026-12-23
 Builds on: [2026-12-23-dialogue-context-design.md](2026-12-23-dialogue-context-design.md) (the Dialogue section, built on branch `dialogue-context`). Where the two differ, this one wins.
 Mockup of the Side-by-Side view: [2026-12-23-side-by-side-mockup.png](2026-12-23-side-by-side-mockup.png)
 
