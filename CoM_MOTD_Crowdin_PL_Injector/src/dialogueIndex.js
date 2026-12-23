@@ -312,7 +312,344 @@
     });
   }
 
-  const api = { readFunction, readSteps, createReach };
+  // ---- The index: where each string is used, and what starts it ----
+
+  // Functions the game runs by name: routines, object states, and its own entry points.
+  const ENGINE_NAME = /^(ZS_|STARTUP_|INIT_|REGISTER|PLAYER_|G_|FOCUSNAMES|B_|KM_PERFRAME$)|_S\d$/;
+  const NAME_LIKE = /^[A-Z][A-Z0-9_]{4,}$/i;
+  const AFTER_NAME = ['', '_START', '_END', '_S1', '_01', '_FUNC', '_STOP'];                 // a name in a text
+  const AFTER_CUTSCENE = ['_START', '_APPLY', '_FINISH', '_END', '_STOP', '_PREPARE'];       // a cutscene object
+  // Kinds of functions, as bits.
+  const SAYS = 1, OFFERS = 2, SHOWS = 4, STARTED = 8;
+
+  const normalize = key => String(key || '').trim().toUpperCase();
+  /** DIA_KURT_HELLO_15_01 -> DIA_KURT_HELLO */
+  const withoutNumbers = key => key.replace(/_\d+_\d+$/, '');
+  const ownName = textName => textName.replace(/^DIALOG_(?=SVM_)/, '');
+
+  /** The Crowdin keys a choice's text can have, best first. `answer` is Marvin's first line after it. */
+  function namesOf(textName, base, endings, answer) {
+    if (textName) return [ownName(textName)];
+    return [...new Set([...endings.map(e => base + e), ...(answer ? [`${withoutNumbers(answer)}_CHOICE`] : [])])];
+  }
+
+  /**
+   * Reads what is needed to find any string's conversation.
+   * @param {object} script   from scriptFile.parse
+   * @param {object} people   from speakers.analyze
+   * @param {{notes: object, subtitles?: Map<string, string>, sliceMs?: number}} opts
+   */
+  async function build(script, people, opts) {
+    // Two functions, so that nothing collected along the way (such as the subtitles) stays in memory.
+    return createIndex(script, people, await collect(script, opts));
+  }
+
+  /** Reads all scripts, in short slices so that the page stays responsive. */
+  async function collect(script, opts) {
+    const { notes, subtitles = null, sliceMs = 30 } = opts;
+    const now = opts.now || (() => performance.now());
+    const yieldFn = opts.yieldFn || (() => new Promise(r => setTimeout(r, 0)));
+    let sliceStart = now(), longestSliceMs = 0;
+    const isLong = () => now() - sliceStart >= sliceMs;
+    const pause = async () => {
+      longestSliceMs = Math.max(longestSliceMs, now() - sliceStart);
+      await yieldFn();
+      sliceStart = now();
+    };
+
+    const id = script.indexOf;
+    const [AI_OUTPUT, ADD_CHOICE, CLEAR, STOP] = ['AI_OUTPUT', 'INFO_ADDCHOICE', 'INFO_CLEARCHOICES', 'AI_STOPPROCESSINFOS'].map(id);
+    const TRIA_NEXT = id('TRIA_NEXT'), OTHER = id('OTHER'), HERO = id('HERO');
+    const C_INFO = id('C_INFO');
+    const [INFO_NPC, INFO_FN, INFO_TEXT, INFO_IMPORTANT] = ['NPC', 'INFORMATION', 'DESCRIPTION', 'IMPORTANT'].map(n => id(`C_INFO.${n}`));
+
+    const kinds = new Uint8Array(script.count);
+    const isConstantText = p => p.op === OP.PUSHV && script.type(p.arg) === T.STRING && (script.flags(p.arg) & F.CONST) !== 0;
+    const constantText = p => (isConstantText(p) ? script.value(p.arg)[0] : null);
+    const nameOf = symbol => (script.isNamed(symbol) ? script.name(symbol) : null);
+
+    // Functions the game may run: marked once, then followed.
+    const queue = [];
+    const start = fn => { if (script.isFunction(fn) && !(kinds[fn] & STARTED)) { kinds[fn] |= STARTED; queue.push(fn); } };
+
+    // 1. Objects: dialogue topics, and functions other objects and characters carry in their data.
+    const topics = new Map();     // topic's symbol -> {npc, fn, text, important}; text: a symbol, -1 none, -2 built at run time
+    const topicsOfFn = new Map(); // information function -> topics' symbols
+    for (let i = 0; i < script.count; i++) {
+      if (isLong()) await pause();
+      const isPrototype = script.type(i) === T.PROTOTYPE && script.address(i) >= 0;
+      if (!isPrototype && !script.isInstance(i)) continue;
+      const topic = script.parent(i) === C_INFO && C_INFO >= 0 ? { npc: -1, fn: -1, text: -1, important: false } : null;
+      let value = { op: 0, arg: -1 }, target = value;
+      script.walk(script.address(i), script.endOf(script.address(i)), (op, arg) => {
+        if (op === OP.MOVI || op === OP.MOVS || op === OP.MOVVF) {
+          const field = target.arg;
+          if (topic && field === INFO_NPC) topic.npc = value.arg;
+          else if (topic && field === INFO_FN) topic.fn = value.arg;
+          else if (topic && field === INFO_TEXT) topic.text = isConstantText(value) ? value.arg : -2;
+          else if (topic && field === INFO_IMPORTANT) topic.important = value.op === OP.PUSHI ? value.arg !== 0 : (script.value(value.arg) || [0])[0] !== 0;
+          else if (!topic && field >= 0 && field < script.count && script.type(field) === T.FUNC) start(value.arg);
+        }
+        value = target;
+        target = { op, arg };
+      });
+      if (!topic || !script.isFunction(topic.fn)) continue;
+      topics.set(i, topic);
+      topicsOfFn.set(topic.fn, [...(topicsOfFn.get(topic.fn) || []), i]);
+      start(topic.fn);
+    }
+
+    // 2. Functions: what each one says and offers, and which others it calls, offers or mentions.
+    const saidIn = new Map();     // line's key -> functions
+    const answers = new Map();    // function -> keys of Marvin's lines in it
+    const choices = [];           // {parent, fn, text}; text: a symbol, or -2 when built at run time
+    const refs = [], refsFrom = new Int32Array(script.count + 1); // functions mentioned by each function
+    const links = [];             // pairs: caller, called or offered function
+    const calls = new Map();      // function -> functions it calls, in order
+    const byText = new Map(), byObject = new Map();
+    const functionsNamed = (known, symbol, name, endings) => {
+      if (!known.has(symbol)) known.set(symbol, name === null ? [] : endings.map(e => id(name + e)).filter(script.isFunction));
+      return known.get(symbol);
+    };
+    const mentioned = p => {
+      if (p.op !== OP.PUSHI && p.op !== OP.PUSHV && p.op !== OP.PUSHVI) return [];
+      if (p.arg < 0 || p.arg >= script.count) return [];
+      const type = script.type(p.arg);
+      if (type === T.FUNC) return script.isFunction(p.arg) ? [p.arg] : [];
+      if (type === T.INSTANCE) return functionsNamed(byObject, p.arg, nameOf(p.arg), AFTER_CUTSCENE);
+      if (type === T.STRING && isConstantText(p)) {
+        if (byText.has(p.arg)) return byText.get(p.arg);
+        const text = script.value(p.arg)[0];
+        return functionsNamed(byText, p.arg, NAME_LIKE.test(text) ? text.toUpperCase() : null, AFTER_NAME);
+      }
+      return [];
+    };
+    for (let fn = 0; fn < script.count; fn++) {
+      refsFrom[fn] = refs.length;
+      if (!script.isFunction(fn)) continue;
+      if (isLong()) await pause();
+      if (ENGINE_NAME.test(script.name(fn))) start(fn);
+      const none = { op: 0, arg: -1 };
+      let a = none, b = none, c = none; // the last three instructions, `c` the latest
+      script.walk(script.address(fn), script.endOf(script.address(fn)), (op, arg) => {
+        const at = { op, arg };
+        if (op === OP.BL) {
+          const callee = script.functionAt(arg);
+          if (callee === TRIA_NEXT) kinds[fn] |= SHOWS;
+          else if (callee >= 0) {
+            refs.push(callee);
+            links.push(fn, callee);
+            if (!calls.has(fn)) calls.set(fn, []);
+            calls.get(fn).push(callee);
+          }
+        } else if (op === OP.BE) {
+          if (arg === AI_OUTPUT) {
+            const text = constantText(c);
+            if (text) {
+              const key = normalize(text), known = saidIn.get(key);
+              if (!known) saidIn.set(key, [fn]);
+              else if (!known.includes(fn)) known.push(fn);
+              kinds[fn] |= SAYS | SHOWS;
+              if (a.arg === OTHER || a.arg === HERO) {
+                if (!answers.has(fn)) answers.set(fn, []);
+                answers.get(fn).push(key);
+              }
+            }
+          } else if (arg === ADD_CHOICE && c.op === OP.PUSHI && script.isFunction(c.arg)) {
+            choices.push({ parent: fn, fn: c.arg, text: isConstantText(b) ? b.arg : -2 });
+            links.push(fn, c.arg);
+            kinds[fn] |= OFFERS | SHOWS;
+          } else if (arg === CLEAR || arg === STOP) kinds[fn] |= SHOWS;
+        } else for (const f of mentioned(at)) refs.push(f);
+        a = b; b = c; c = at;
+      });
+    }
+    refsFrom[script.count] = refs.length;
+
+    // 3. Everything started functions lead to.
+    for (const name of notes.startedByLevel) start(id(name));
+    while (queue.length) {
+      if (isLong()) await pause();
+      const fn = queue.pop();
+      for (let k = refsFrom[fn]; k < refsFrom[fn + 1]; k++) start(refs[k]);
+    }
+
+    // 4. Who calls or offers each function.
+    const parentsFrom = new Int32Array(script.count + 2);
+    for (let k = 1; k < links.length; k += 2) parentsFrom[links[k] + 2]++;
+    for (let i = 2; i < parentsFrom.length; i++) parentsFrom[i] += parentsFrom[i - 1];
+    const parents = new Int32Array(links.length / 2);
+    for (let k = 0; k < links.length; k += 2) parents[parentsFrom[links[k + 1] + 1]++] = links[k];
+    if (isLong()) await pause();
+
+    // 5. Functions that say or show something through the ones they call.
+    const viaCalls = { say: new Uint8Array(script.count), any: new Uint8Array(script.count) };
+    const callers = new Map();
+    for (const [fn, list] of calls) for (const f of list) { if (!callers.has(f)) callers.set(f, []); callers.get(f).push(fn); }
+    for (const [reached, bit] of [[viaCalls.say, SAYS], [viaCalls.any, SHOWS]]) {
+      const next = [];
+      for (let fn = 0; fn < script.count; fn++) if (kinds[fn] & bit) { reached[fn] = 1; next.push(fn); }
+      while (next.length) for (const f of callers.get(next.pop()) || []) if (!reached[f]) { reached[f] = 1; next.push(f); }
+      if (isLong()) await pause();
+    }
+
+    // 6. The names a choice's string can have, and Marvin's line with the same text in the game.
+    /** Marvin's lines right after a choice: the branch's own, or those of the first function it calls that has any. */
+    const answersOf = (fn, depth = 3) => {
+      if (answers.has(fn) || !depth) return answers.get(fn) || [];
+      for (const f of calls.get(fn) || []) { const found = viaCalls.say[f] ? answersOf(f, depth - 1) : []; if (found.length) return found; }
+      return [];
+    };
+    const namedIn = new Map();  // possible key -> functions offering that choice, or topics as -1 - symbol
+    const sameLine = new Map(); // `function:text` -> key of Marvin's line
+    const remember = (names, user, fn, text) => {
+      for (const name of names) {
+        const known = namedIn.get(name);
+        if (!known) namedIn.set(name, [user]);
+        else if (!known.includes(user)) known.push(user);
+      }
+      if (!subtitles || sameLine.has(`${fn}:${text}`)) return;
+      const line = answersOf(fn).find(key => (subtitles.get(key) || '').trim() === text.trim());
+      if (line) sameLine.set(`${fn}:${text}`, line);
+    };
+    const choiceNames = (fn, textName) => namesOf(textName, script.name(fn), ['_CHOICE'], answersOf(fn)[0]);
+    const topicNames = (topic, fn, textName) => namesOf(textName, script.name(topic), ['_DESCRIPTION', '_CHOICE'], answersOf(fn)[0]);
+    for (const c of choices) {
+      if (isLong()) await pause();
+      if (c.text >= 0) remember(choiceNames(c.fn, nameOf(c.text)), c.parent, c.fn, script.value(c.text)[0]);
+    }
+    for (const [topic, t] of topics) {
+      if (isLong()) await pause();
+      if (t.text >= 0 && !t.important) remember(topicNames(topic, t.fn, nameOf(t.text)), -1 - topic, t.fn, script.value(t.text)[0]);
+    }
+    // For conversations read later: the first answer of each function that can follow a choice.
+    const firstAnswer = new Map();
+    for (const fn of new Set([...choices.map(c => c.fn), ...topicsOfFn.keys()])) { const [key] = answersOf(fn); if (key) firstAnswer.set(fn, key); }
+    longestSliceMs = Math.max(longestSliceMs, now() - sliceStart);
+
+    return {
+      topics, topicsOfFn, saidIn, choices, namedIn, sameLine, firstAnswer, kinds, viaCalls, parents, parentsFrom,
+      stats: { topics: topics.size, lines: saidIn.size, longestSliceMs },
+    };
+  }
+
+  function createIndex(script, people, data) {
+    const { topics, topicsOfFn, saidIn, choices, namedIn, sameLine, firstAnswer, kinds, viaCalls, parents, parentsFrom, stats } = data;
+    const id = script.indexOf;
+    const nameOf = symbol => (script.isNamed(symbol) ? script.name(symbol) : null);
+    const isStarted = fn => (kinds[fn] & STARTED) !== 0;
+    const isTopicRoot = root => root < 0; // roots are functions, or topics as -1 - symbol
+
+    /** A function and everything that leads to it through calls and choices. */
+    function leadingTo(fn) {
+      const found = new Set([fn]);
+      for (const f of found) for (let k = parentsFrom[f]; k < parentsFrom[f + 1]; k++) found.add(parents[k]);
+      return found;
+    }
+
+    /**
+     * Where a function's lines are heard: the topics that lead to it, or outside them the outermost functions that
+     * themselves say or offer something.
+     */
+    function rootsOf(fn) {
+      const all = leadingTo(fn);
+      const roots = [...all].flatMap(f => (topicsOfFn.get(f) || []).map(t => -1 - t));
+      // Functions that no topic leads to. Of several that lead to each other, the first in the scripts counts.
+      const speaking = [...all].filter(f => kinds[f] & (SAYS | OFFERS)).sort((x, y) => x - y);
+      const above = new Map(speaking.map(f => [f, leadingTo(f)]));
+      const isInTopic = f => [...above.get(f)].some(g => topicsOfFn.has(g));
+      const outermost = speaking.filter(f => !isInTopic(f)
+        && !speaking.some(g => g !== f && above.get(f).has(g) && (g < f || !above.get(g).has(f))));
+      roots.push(...outermost);
+      // Something other than those may start the function itself.
+      if (isStarted(fn) && kinds[fn] & (SAYS | OFFERS) && !roots.some(r => isTopicRoot(r) || isStarted(r))) roots.push(fn);
+      return roots;
+    }
+
+    const usersOf = key => {
+      const name = normalize(key);
+      return name ? [...new Set([...(saidIn.get(name) || []), ...(namedIn.get(name) || [])])] : [];
+    };
+
+    function placesOf(users) {
+      const roots = new Set();
+      for (const u of users) for (const r of isTopicRoot(u) ? [u] : rootsOf(u)) roots.add(r);
+      const used = [...roots].filter(r => isTopicRoot(r) || isStarted(r));
+      return (used.length ? used : [...roots])
+        .sort((x, y) => (isTopicRoot(x) !== isTopicRoot(y) ? x - y : Math.abs(x) - Math.abs(y))) // topics first
+        .map(r => {
+          const symbol = isTopicRoot(r) ? -1 - r : r, name = script.name(symbol);
+          return { id: name, kind: isTopicRoot(r) ? 'topic' : 'trigger', fn: isTopicRoot(r) ? topics.get(symbol).fn : r, name };
+        });
+    }
+
+    function status(key) {
+      const users = usersOf(key);
+      if (!users.length) {
+        if (/_\d+_\d+\s*$/.test(key || '')) return 'missing';
+        return /_(Choice|Description)\s*$/i.test(key || '') ? 'unplaced' : 'other';
+      }
+      const usable = users.filter(u => isTopicRoot(u) || !/UNUSED/.test(script.name(u)));
+      if (!usable.length) return 'unused';
+      if (usable.some(u => isTopicRoot(u) || rootsOf(u).some(isTopicRoot))) return 'conversation';
+      if (usable.some(isStarted)) return 'trigger';
+      return usable.every(u => /^(DIA|TRIA|FINALBOARD)_/.test(script.name(u))) ? 'unused' : 'unknown';
+    }
+
+    const linksOf = (names, fn, text) => ({ names, sameAsLine: sameLine.get(`${fn}:${text}`) || null, text });
+    const context = {
+      script,
+      people,
+      reaches: (fn, kind) => (kind === 'say' ? viaCalls.say : viaCalls.any)[fn] === 1,
+      wording: () => null,
+      links: node => linksOf(namesOf(node.textName, script.name(node.fn), ['_CHOICE'], firstAnswer.get(node.fn)), node.fn, node.text),
+    };
+
+    /** The words that open a topic, unless the character speaks first or they are built at run time. */
+    function topicLinks(symbol) {
+      const t = topics.get(symbol);
+      if (!t || t.important || t.text < 0) return null;
+      const names = namesOf(nameOf(t.text), script.name(symbol), ['_DESCRIPTION', '_CHOICE'], firstAnswer.get(t.fn));
+      return linksOf(names, t.fn, script.value(t.text)[0]);
+    }
+
+    function conversation(place) {
+      const symbol = place.kind === 'topic' ? id(place.id) : -1;
+      const t = topics.get(symbol);
+      return {
+        place,
+        npc: t ? people.personAt(t.npc) : null,
+        npcStarts: !!t && t.important,
+        topic: topicLinks(symbol),
+        steps: readSteps(context, place.fn, t ? t.npc : -1),
+      };
+    }
+
+    function placeByText(text) {
+      const isText = symbol => symbol >= 0 && script.value(symbol)[0] === text;
+      return placesOf([
+        ...choices.filter(c => isText(c.text)).map(c => c.parent),
+        ...[...topics].filter(([, t]) => isText(t.text)).map(([symbol]) => -1 - symbol),
+      ]);
+    }
+
+    function questTitle(code) {
+      const symbol = id(`TOPIC_${code}`);
+      const value = symbol >= 0 && script.type(symbol) === T.STRING ? script.value(symbol) : null;
+      return (value && value[0]) || null;
+    }
+
+    return {
+      status,
+      places: key => placesOf(usersOf(key)),
+      conversation,
+      placeByText,
+      questTitle,
+      stats,
+    };
+  }
+
+  const api = { build, readFunction, readSteps };
   NS.dialogueIndex = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);

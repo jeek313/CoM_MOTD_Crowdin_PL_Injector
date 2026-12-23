@@ -190,11 +190,11 @@ A conversation is a sequence of steps. A step is a line, a set of choices (each 
 
 A function counts as started when it is a topic, is offered as a choice, is called or passed on by a started function, is set in an object's or character's data, or is named in a text the scripts use (also with `_START`, `_END`, `_S1`, `_01`, `_FUNC` or `_STOP` added). A cutscene is a named object in the scripts, and the game runs `<cutscene>_START`, `_APPLY`, `_FINISH`, `_END`, `_STOP` and `_PREPARE` by its name. So those functions count as started when a started function uses the cutscene. Routines (`ZS_…`), object functions (`…_S1`) and the engine's own entry points (`KM_PERFRAME`, which runs every frame and leads to all the event remarks, `STARTUP_`, `INIT_`, `B_`, `G_`, `PLAYER_` and similar) count as started too.
 
-Outside topics, the header is a description written for that function, with the quest's Czech title from the scripts when the name has a quest code (253 titles), and the function's name below it. [2026-12-23-trigger-descriptions.json](2026-12-23-trigger-descriptions.json) has them:
+Outside topics, the header is a description written for that function, with the quest's Czech title from the scripts when the name has a quest code (253 titles), and the function's name below it. [triggerNotes.js](../CoM_MOTD_Crowdin_PL_Injector/src/triggerNotes.js) has them:
 
 - `functions`: 599 descriptions, one for every function outside conversations that says something. 281 of them are epilogue slides (the 19 unused ones included), described by what they show and when.
-- `lines`: 72 notes for single lines, for functions that hold several unrelated remarks. The note is shown above that line.
-- `startedByLevel`: 21 functions that only the level file starts. The extension doesn't read that file, so it takes them from this list.
+- `lines`: 76 notes for single lines, for functions that hold several unrelated remarks and for small scenes that run inside a bigger one. The note is shown above that line.
+- `startedByLevel`: 25 functions that only the level file starts, as far as they lead to spoken lines. The extension doesn't read that file, so it takes them from this list.
 
 A description says what a scene is, not that the game uses it. The 19 unused slides show both their description and "Seemingly unused in-game".
 

@@ -7,6 +7,7 @@ const path = require('node:path');
 const scriptFile = require('../CoM_MOTD_Crowdin_PL_Injector/src/scriptFile.js');
 const speakers = require('../CoM_MOTD_Crowdin_PL_Injector/src/speakers.js');
 const dialogueIndex = require('../CoM_MOTD_Crowdin_PL_Injector/src/dialogueIndex.js');
+const triggerNotes = require('../CoM_MOTD_Crowdin_PL_Injector/src/triggerNotes.js');
 
 const DEFAULT_DIR = 'D:\\Games\\SteamLibrary\\steamapps\\common\\TheChroniclesOfMyrtana';
 const scriptsPath = path.join(process.env.COM_GAME_DIR || DEFAULT_DIR, 'Data', 'KM_ScriptsCS.mod');
@@ -49,4 +50,109 @@ test('real scripts: branches rejoin, then choices inside the conversation', { sk
   assert.deepEqual(steps.map(s => s.t), ['line', 'line', 'choices', 'line', 'line', 'line', 'line', 'line', 'choices']);
   assert.deepEqual(steps[2].options.map(o => o.steps.map(s => s.key)), [['DIA_Kurt_SQ116_Start_Give_15_01'], ['DIA_Kurt_SQ116_Start_All_15_01']]);
   assert.deepEqual(steps[8].options.map(o => o.links.text), ['Teď nemám čas.', 'Postarám se o to, aby ti to zlato vyplatili.']);
+});
+
+let indexed = null;
+function gameIndex() {
+  indexed ||= (async () => {
+    const { script, subtitles, people } = await game();
+    const texts = await subtitles();
+    const started = Date.now();
+    const index = await dialogueIndex.build(script, people, { notes: triggerNotes, subtitles: texts });
+    return { index, script, ms: Date.now() - started, lines: spokenLines(script) };
+  })();
+  return indexed;
+}
+
+/** Every spoken line in the scripts -> the functions that say it, read independently of the index. */
+function spokenLines(script) {
+  const { OP, T } = scriptFile, output = script.indexOf('AI_OUTPUT'), lines = new Map();
+  for (let fn = 0; fn < script.count; fn++) {
+    if (!script.isFunction(fn)) continue;
+    let text = -1;
+    script.walk(script.address(fn), script.endOf(script.address(fn)), (op, arg) => {
+      if (op === OP.BE && arg === output && text >= 0 && script.type(text) === T.STRING) {
+        const key = script.value(text)[0].trim().toUpperCase();
+        if (key) lines.set(key, (lines.get(key) || new Set()).add(script.name(fn)));
+      }
+      text = op === OP.PUSHV ? arg : -1;
+    });
+  }
+  return lines;
+}
+const between = (n, from, to, what) => assert.ok(n >= from && n <= to, `${what}: ${n}`);
+const some = (steps, test) => steps.some(s => test(s) || (s.options || []).some(o => some(o.steps, test)));
+
+test('real scripts: the index covers every line', { skip }, async t => {
+  const { index, ms, lines } = await gameIndex();
+  t.diagnostic(`dialogue index: ${ms} ms, longest slice ${Math.round(index.stats.longestSliceMs)} ms`);
+  assert.ok(ms < 3000, `build took ${ms} ms`);
+  assert.equal(index.stats.topics, 8583);
+  between(index.stats.lines, 38000, 39500, 'lines');
+  const count = { conversation: 0, trigger: 0, unused: 0, unknown: 0 };
+  for (const key of lines.keys()) {
+    count[index.status(key)]++;
+    assert.ok(index.places(key).length > 0, `${key} has no place`);
+  }
+  between(count.unused, 3200, 3700, 'unused lines');
+  between(count.unknown, 0, 20, 'unknown lines');
+  between(count.trigger, 1500, 2000, 'trigger lines');
+  assert.ok(Number.isFinite(count.conversation));
+});
+
+test('real scripts: a conversation contains the string it was opened for', { skip }, async () => {
+  const { index, lines } = await gameIndex();
+  // As a line, or as the text of a choice: scripts sometimes reuse a line's string for one.
+  const names = (links, key) => !!links && links.names.includes(key);
+  const shows = (c, key) => names(c.topic, key) || some(c.steps, s =>
+    (s.t === 'line' && s.key.toUpperCase() === key) || (s.t === 'choices' && s.options.some(o => names(o.links, key))));
+  const missing = [...lines.keys()].filter((_, i) => i % 5 === 0).filter(key => !index.places(key).every(p => shows(index.conversation(p), key)));
+  assert.deepEqual(missing, []);
+});
+
+test('real scripts: topics with lines that replace each other', { skip }, async () => {
+  const { index, script } = await gameIndex();
+  let alternatives = 0;
+  for (let i = 0; i < script.count; i++) {
+    if (!script.isInstance(i) || script.parent(i) !== script.indexOf('C_INFO')) continue;
+    const { steps } = index.conversation({ id: script.name(i), kind: 'topic', fn: topicFunction(script, i), name: script.name(i) });
+    if (some(steps, s => s.t === 'oneOf' && s.options.length > 1)) alternatives++;
+  }
+  between(alternatives, 1300, 1600, 'topics with alternatives');
+});
+
+function topicFunction(script, topic) {
+  const { OP } = scriptFile, field = script.indexOf('C_INFO.INFORMATION');
+  let value = -1, fn = -1;
+  script.walk(script.address(topic), script.endOf(script.address(topic)), (op, arg) => {
+    if (op === OP.PUSHV && arg === field) fn = value;
+    value = arg;
+  });
+  return fn;
+}
+
+test('real scripts: every trigger is described, and every description belongs to a function', { skip }, async () => {
+  const { index, script, lines } = await gameIndex();
+  assert.deepEqual(Object.keys(triggerNotes.functions).filter(name => !script.isFunction(script.indexOf(name))), []);
+  assert.deepEqual(triggerNotes.startedByLevel.filter(name => !script.isFunction(script.indexOf(name))), []);
+  assert.deepEqual(Object.keys(triggerNotes.lines).filter(key => !lines.has(key)), []);
+  const undescribed = new Set();
+  for (const key of lines.keys()) {
+    if (index.status(key) !== 'trigger') continue;
+    for (const p of index.places(key)) if (p.kind === 'trigger' && !(p.name in triggerNotes.functions)) undescribed.add(p.name);
+  }
+  assert.deepEqual([...undescribed], []);
+});
+
+test('real scripts: a topic\'s text, and choices inside the conversation', { skip }, async () => {
+  const { index } = await gameIndex();
+  const [place] = index.places('DIA_Kurt_SQ116_Start_15_01');
+  assert.deepEqual(index.placeByText('Psal jsi o nějakým návrhu.').map(p => p.id), ['DIA_KURT_SQ116_START']);
+  const c = index.conversation(place);
+  assert.equal(c.npc.name, 'Kurt');
+  assert.deepEqual(c.topic, {
+    names: ['DIA_KURT_SQ116_START_DESCRIPTION', 'DIA_KURT_SQ116_START_CHOICE'], sameAsLine: 'DIA_KURT_SQ116_START_15_01', text: 'Psal jsi o nějakým návrhu.',
+  });
+  assert.equal(c.steps.filter(s => s.t === 'choices').length, 2);
+  assert.equal(index.questTitle('SQ116'), 'Zlatá horečka');
 });

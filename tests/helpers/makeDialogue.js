@@ -15,6 +15,8 @@ const next = npc => ({ t: 'next', npc });
 const iff = (condition, then, otherwise) => ({ t: 'if', condition, then, otherwise });
 const ret = () => ({ t: 'ret' });
 const set = (variable, value) => ({ t: 'set', variable, value });
+/** Hands something to the engine: {fn: name}, {text: value} or {instance: name}. */
+const pass = what => ({ t: 'pass', what });
 
 function createDialogueWorld() {
   const b = createDatBuilder();
@@ -35,7 +37,10 @@ function createDialogueWorld() {
   sym({ name: 'C_INFO.CONDITION', type: t.FUNC, flags: f.MEMBER, parent: C_INFO });
   sym({ name: 'C_INFO.INFORMATION', type: t.FUNC, flags: f.MEMBER, parent: C_INFO });
   sym({ name: 'C_INFO.DESCRIPTION', type: t.STRING, flags: f.MEMBER, parent: C_INFO });
-  for (const name of ['AI_OUTPUT', 'INFO_ADDCHOICE', 'INFO_CLEARCHOICES', 'AI_STOPPROCESSINFOS', 'CONCATSTRINGS']) {
+  const C_ITEM = sym({ name: 'C_ITEM', type: t.CLASS });
+  sym({ name: 'C_ITEM.ON_STATE', type: t.FUNC, flags: f.MEMBER, parent: C_ITEM });
+  sym({ name: 'C_ITEM.NAME', type: t.STRING, flags: f.MEMBER, parent: C_ITEM });
+  for (const name of ['AI_FUNCTION', 'AI_OUTPUT', 'INFO_ADDCHOICE', 'INFO_CLEARCHOICES', 'AI_STOPPROCESSINFOS', 'CONCATSTRINGS']) {
     sym({ name, type: t.FUNC, flags: f.CONST | f.EXTERNAL, address: 7000000 + names.size });
   }
   sym({ name: 'SELF', type: t.INSTANCE, parent: C_NPC });
@@ -52,7 +57,11 @@ function createDialogueWorld() {
     return index;
   };
   const assign = (push, target, op) => { push(); b.op(o.PUSHV, id(target)); b.op(op); };
-  const text = value => b.op(o.PUSHV, value && value.constant ? id(value.constant) : b.literal(value));
+  /** Pushes a text: a literal, a {constant}, or for null one built at run time. */
+  const text = value => {
+    if (value === null) { text('Dej '); text('10 zlatých'); b.op(o.BE, id('CONCATSTRINGS')); }
+    else b.op(o.PUSHV, value.constant ? id(value.constant) : b.literal(value));
+  };
 
   /** A function's symbol; functions can be used before they are defined. */
   const fnId = name => (names.has(name) ? names.get(name) : sym({ name, type: t.FUNC, flags: f.CONST }));
@@ -71,7 +80,7 @@ function createDialogueWorld() {
         }
         case 'add':
           b.op(o.PUSHI, id('C_INFO'));
-          if (item.text === null) { text('Dej '); text('10 zlatých'); b.op(o.BE, id('CONCATSTRINGS')); } else text(item.text);
+          text(item.text);
           b.op(o.PUSHI, fnId(item.fn));
           b.op(o.BE, id('INFO_ADDCHOICE'));
           break;
@@ -80,6 +89,12 @@ function createDialogueWorld() {
         case 'call': callFn(item.fn); break;
         case 'next': b.op(o.PUSHVI, id(item.npc)); callFn('TRIA_NEXT'); break;
         case 'set': b.op(o.PUSHI, item.value); b.op(o.PUSHV, id(item.variable)); b.op(o.MOVI); break;
+        case 'pass':
+          if (item.what.fn) b.op(o.PUSHI, fnId(item.what.fn));
+          else if (item.what.instance) b.op(o.PUSHVI, id(item.what.instance));
+          else text(item.what.text);
+          b.op(o.BE, id('AI_FUNCTION'));
+          break;
         case 'ret': b.op(o.RSR); break;
         case 'if': {
           if (typeof item.condition === 'string') b.op(o.PUSHV, id(item.condition)); else item.condition(world);
@@ -108,7 +123,17 @@ function createDialogueWorld() {
         assign(() => b.op(o.PUSHI, voice), 'C_NPC.VOICE', o.MOVI);
       });
     },
+    /** An object or item, with the function the game runs when it's used, if any. */
+    item(name, display, onUse) {
+      if (onUse) fnId(onUse);
+      return instance(name, C_ITEM, () => {
+        assign(() => b.op(o.PUSHV, b.literal(display)), 'C_ITEM.NAME', o.MOVS);
+        if (onUse) assign(() => b.op(o.PUSHI, id(onUse)), 'C_ITEM.ON_STATE', o.MOVVF);
+      });
+    },
     variable: name => sym({ name, type: t.INT, value: [0] }),
+    /** An object the scripts create while running (var C_ITEM scene;). */
+    objectVariable: name => sym({ name, type: t.INSTANCE, parent: C_ITEM }),
     constant: (name, value) => sym({ name, type: typeof value === 'number' ? t.INT : t.STRING, flags: f.CONST, value: [value] }),
     /** A dialogue topic; its body becomes <name>_INFO. */
     topic(name, { npc, text: description, important, body, condition }) {
@@ -136,7 +161,7 @@ function createDialogueWorld() {
       if (!names.has('TRIA_NEXT')) fnId('TRIA_NEXT');
       for (const { index, emit: write } of bodies) { b.begin(index); write(); b.op(o.RSR); }
       for (const [name, index] of names) { // functions that were only mentioned do nothing
-        if (defined.has(index) || b.typeOf(index) !== t.FUNC || name.startsWith('C_INFO.') || b.addressOf(index) !== undefined) continue;
+        if (defined.has(index) || b.typeOf(index) !== t.FUNC || name.includes('.') || b.addressOf(index) !== undefined) continue;
         b.begin(index);
         b.op(o.RSR);
       }
@@ -148,4 +173,4 @@ function createDialogueWorld() {
   return world;
 }
 
-module.exports = { createDialogueWorld, say, add, clear, stop, call, next, iff, ret, set };
+module.exports = { createDialogueWorld, say, add, clear, stop, call, next, iff, ret, set, pass };

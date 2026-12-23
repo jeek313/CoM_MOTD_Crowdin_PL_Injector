@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createDialogueWorld, say, add, clear, stop, call, next, iff, ret, set } = require('./helpers/makeDialogue.js');
+const { createDialogueWorld, say, add, clear, stop, call, next, iff, ret, set, pass } = require('./helpers/makeDialogue.js');
 const speakers = require('../CoM_MOTD_Crowdin_PL_Injector/src/speakers.js');
 const dialogueIndex = require('../CoM_MOTD_Crowdin_PL_Injector/src/dialogueIndex.js');
 
@@ -265,4 +265,247 @@ test('choices and their options have ids that differ within a conversation', asy
   JSON.stringify(steps, (k, v) => { if (k === 'id') ids.push(v); return v; });
   assert.equal(ids.length, 5);
   assert.equal(new Set(ids).size, 5);
+});
+
+// ---- The index: where a line is used, and what starts it ----
+
+const NOTES = { functions: {}, lines: {}, startedByLevel: [] };
+/** @param fill  adds to a world that has Kurt, Jorn and two variables */
+async function indexOf(fill, opts = {}) {
+  const w = createDialogueWorld();
+  w.npc('NONE_701_KURT', 'Kurt', 1);
+  w.npc('NONE_800_JORN', 'Jorn', 3);
+  w.variable('X');
+  fill(w);
+  const script = w.script();
+  return dialogueIndex.build(script, await speakers.analyze(script), { notes: NOTES, ...opts });
+}
+const KURT = { npc: 'NONE_701_KURT' };
+const ids = places => places.map(p => p.id);
+const hello = [say('other', 'DIA_Kurt_Hello_15_01')];
+
+test('a line in a topic has one place: the topic', async () => {
+  const index = await indexOf(w => w.topic('DIA_KURT_HELLO', { ...KURT, text: 'Ahoj', body: [say('other', 'DIA_Kurt_Hello_15_01'), say('self', 'DIA_Kurt_Hello_01_02')] }));
+  const [place, ...more] = index.places('dia_kurt_hello_01_02 ');
+  assert.equal(more.length, 0);
+  assert.deepEqual([place.id, place.kind, place.name], ['DIA_KURT_HELLO', 'topic', 'DIA_KURT_HELLO']);
+  assert.equal(index.status('DIA_Kurt_Hello_01_02'), 'conversation');
+  const c = index.conversation(place);
+  assert.equal(c.place, place);
+  assert.equal(c.npc.name, 'Kurt');
+  assert.equal(c.npcStarts, false);
+  assert.equal(c.topic.text, 'Ahoj');
+  assert.deepEqual(shape(c.steps), ['01', '02', 'topics']);
+  assert.deepEqual([index.stats.topics, index.stats.lines], [1, 2]);
+});
+
+test('a line in a choice branch, however deep, belongs to the topic that offers it', async () => {
+  const index = await indexOf(w => {
+    w.topic('DIA_KURT_HELLO', { ...KURT, text: 'Ahoj', body: [add('Ano', 'YES')] });
+    w.fn('YES', [call('GO')]);
+    w.fn('GO', [add('Opravdu', 'REALLY')]);
+    w.fn('REALLY', [say('other', 'DIA_Kurt_Really_15_01')]);
+  });
+  assert.deepEqual(ids(index.places('DIA_Kurt_Really_15_01')), ['DIA_KURT_HELLO']);
+});
+
+test('a helper used by three topics gives three places, in the order of the script', async () => {
+  const index = await indexOf(w => {
+    for (const name of ['DIA_KURT_C', 'DIA_KURT_A', 'DIA_KURT_B']) w.topic(name, { ...KURT, text: 'Ahoj', body: [call('B_HELPER')] });
+    w.fn('B_HELPER', [say('self', 'DIA_Kurt_NoTime_01_01')]);
+  });
+  assert.deepEqual(ids(index.places('DIA_Kurt_NoTime_01_01')), ['DIA_KURT_C', 'DIA_KURT_A', 'DIA_KURT_B']);
+});
+
+test('a choice is found by its constant, <branch>_Choice and <line>_Choice', async () => {
+  const index = await indexOf(w => {
+    w.constant('DIA_KURT_BYNAME', 'Možná');
+    w.constant('DIALOG_SVM_COMMON_NO', 'Ne');
+    w.topic('DIA_KURT_HELLO', { ...KURT, text: 'Ahoj', body: [
+      add({ constant: 'DIA_KURT_BYNAME' }, 'MAYBE'), add('Ano', 'DIA_KURT_HELLO_YES'), add({ constant: 'DIALOG_SVM_COMMON_NO' }, 'NO')] });
+    w.fn('MAYBE', [stop()]);
+    w.fn('NO', [stop()]);
+    w.fn('DIA_KURT_HELLO_YES', [say('self', 'DIA_Kurt_Other_01_01'), say('other', 'DIA_Kurt_Agree_15_02')]);
+  });
+  for (const key of ['DIA_Kurt_ByName', 'DIA_Kurt_Hello_Yes_Choice', 'DIA_Kurt_Agree_Choice', 'SVM_Common_No']) {
+    assert.deepEqual(ids(index.places(key)), ['DIA_KURT_HELLO'], key);
+    assert.equal(index.status(key), 'conversation', key);
+  }
+  assert.deepEqual(index.places('DIA_Kurt_Other_Choice'), []);
+  const [choices] = index.conversation(index.places('DIA_Kurt_ByName')[0]).steps;
+  assert.deepEqual(choices.options.map(o => o.links.names),
+    [['DIA_KURT_BYNAME'], ['DIA_KURT_HELLO_YES_CHOICE', 'DIA_KURT_AGREE_CHOICE'], ['SVM_COMMON_NO']]);
+});
+
+test('a topic\'s text is found as <topic>_Description, then <topic>_Choice', async () => {
+  const index = await indexOf(w => w.topic('DIA_KURT_HELLO', { ...KURT, text: 'Ahoj', body: hello }));
+  for (const key of ['DIA_Kurt_Hello_Description', 'DIA_Kurt_Hello_Choice']) assert.deepEqual(ids(index.places(key)), ['DIA_KURT_HELLO'], key);
+  assert.deepEqual(index.conversation(index.places('DIA_Kurt_Hello_Choice')[0]).topic.names, ['DIA_KURT_HELLO_DESCRIPTION', 'DIA_KURT_HELLO_CHOICE']);
+});
+
+test('links: names in order, and Marvin\'s line with the same text', async () => {
+  const subtitles = new Map([['DIA_X_15_01', 'Ano.'], ['DIA_KURT_HELLO_15_01', 'Zdravím.'], ['DIA_KURT_HELLO_01_02', 'Ahoj']]);
+  const index = await indexOf(w => {
+    w.topic('DIA_KURT_HELLO', { ...KURT, text: 'Ahoj', body: [...hello, say('self', 'DIA_Kurt_Hello_01_02'), add('Ano.', 'DIA_X_YES')] });
+    w.fn('DIA_X_YES', [say('other', 'DIA_X_15_01')]);
+  }, { subtitles });
+  const c = index.conversation(index.places('DIA_X_15_01')[0]);
+  assert.deepEqual(c.steps.at(-1).options[0].links, { names: ['DIA_X_YES_CHOICE', 'DIA_X_CHOICE'], sameAsLine: 'DIA_X_15_01', text: 'Ano.' });
+  assert.equal(c.topic.sameAsLine, null); // the same text, but said by Kurt
+});
+
+test('the topic of a character who speaks first: npcStarts, no topic text', async () => {
+  const index = await indexOf(w => w.topic('DIA_KURT_HEY', { ...KURT, text: 'KONEC', important: true, body: [say('self', 'DIA_Kurt_Hey_01_01')] }));
+  const c = index.conversation(index.places('DIA_Kurt_Hey_01_01')[0]);
+  assert.deepEqual([c.npcStarts, c.topic], [true, null]);
+});
+
+test('a topic\'s text built at run time has no links', async () => {
+  const index = await indexOf(w => w.topic('DIA_KURT_PAY', { ...KURT, text: null, body: [say('self', 'DIA_Kurt_Pay_01_01')] }));
+  assert.equal(index.conversation(index.places('DIA_Kurt_Pay_01_01')[0]).topic, null);
+});
+
+test('unused: functions named UNUSED, and dialogue functions nothing starts', async () => {
+  const index = await indexOf(w => {
+    w.fn('B_KURT_UNUSED', [say('self', 'DIA_Kurt_A_01_01')]);
+    w.fn('DIA_KURT_OLD_INFO', [say('self', 'DIA_Kurt_B_01_01'), say('other', 'DIA_Kurt_B_15_02')]);
+    w.fn('TRIA_KURT_OLD', [say('self', 'DIA_Kurt_C_01_01')]);
+    w.fn('FINALBOARD_KURT', [say('self', 'DIA_Kurt_D_01_01')]);
+    w.fn('SOMETHING_ELSE', [say('self', 'DIA_Kurt_E_01_01')]);
+  });
+  for (const n of ['A', 'B', 'C', 'D']) assert.equal(index.status(`DIA_Kurt_${n}_01_01`), 'unused', n);
+  assert.equal(index.status('DIA_Kurt_E_01_01'), 'unknown');
+  const [place] = index.places('DIA_Kurt_B_15_02');
+  assert.deepEqual([place.kind, place.name], ['trigger', 'DIA_KURT_OLD_INFO']);
+  assert.deepEqual(shape(index.conversation(place).steps), ['01', '02', 'topics']);
+});
+
+test('a line said both in an unused and a used function is not unused', async () => {
+  const index = await indexOf(w => {
+    w.fn('DIA_KURT_OLD_INFO', hello);
+    w.topic('DIA_KURT_NEW', { ...KURT, text: 'Ahoj', body: hello });
+  });
+  assert.equal(index.status('DIA_Kurt_Hello_15_01'), 'conversation');
+  assert.deepEqual(ids(index.places('DIA_Kurt_Hello_15_01')), ['DIA_KURT_NEW']);
+});
+
+/** The status of lines DIA_1, DIA_2… said by functions that a started function refers to in different ways. */
+async function startedBy(fill, opts) {
+  const index = await indexOf(fill, opts);
+  return key => index.status(key);
+}
+
+test('started: called, passed on, in an object\'s data, or named in a text', async () => {
+  const status = await startedBy(w => {
+    w.fn('ZS_ROUTINE', [call('F_CALLED'), pass({ fn: 'F_PASSED' }), pass({ text: 'EVT_BED' }), pass({ text: 'Evt_Named' }), pass({ text: 'Jen věta EVT_TEXT' })]);
+    w.item('ITEM', 'Věc', 'F_USED');
+    w.fn('F_CALLED', [say('self', 'L_CALLED_01_01')]);
+    w.fn('F_PASSED', [say('self', 'L_PASSED_01_01')]);
+    w.fn('F_USED', [say('self', 'L_USED_01_01')]);
+    w.fn('EVT_BED_S1', [say('self', 'L_BED_01_01')]);
+    w.fn('EVT_NAMED', [say('self', 'L_NAMED_01_01')]);
+    w.fn('EVT_TEXT', [say('self', 'L_TEXT_01_01')]);
+    w.fn('F_FROM_UNSTARTED', [say('self', 'L_FROM_01_01')]);
+    w.fn('F_UNSTARTED', [call('F_FROM_UNSTARTED')]);
+  });
+  for (const n of ['CALLED', 'PASSED', 'USED', 'BED', 'NAMED']) assert.equal(status(`L_${n}_01_01`), 'trigger', n);
+  assert.equal(status('L_TEXT_01_01'), 'unknown');
+  assert.equal(status('L_FROM_01_01'), 'unknown');
+});
+
+test('started: <cutscene>_START and _FINISH when a started function uses the cutscene', async () => {
+  const status = await startedBy(w => {
+    for (const name of ['SCENE', 'MADE', 'LOST']) {
+      if (name === 'MADE') w.objectVariable(name); else w.item(name, 'Scéna');
+      w.fn(`${name}_START`, [say('self', `L_${name}_01_01`)]);
+      w.fn(`${name}_FINISH`, [say('self', `L_${name}_01_02`)]);
+    }
+    w.fn('ZS_ROUTINE', [pass({ instance: 'SCENE' }), pass({ instance: 'MADE' })]);
+  });
+  assert.deepEqual(['L_SCENE_01_01', 'L_SCENE_01_02', 'L_MADE_01_01', 'L_LOST_01_01'].map(status), ['trigger', 'trigger', 'trigger', 'unknown']);
+});
+
+test('started: everything KM_PERFRAME calls, routines, engine functions, and functions the level starts', async () => {
+  const status = await startedBy(w => {
+    w.fn('KM_PERFRAME', [call('MANAGER')]);
+    w.fn('MANAGER', [iff('X', [call('EVENT')])]);
+    w.fn('EVENT', [say('other', 'L_EVENT_15_01')]);
+    w.fn('ZS_TALK', [say('self', 'L_ZS_01_01')]);
+    w.fn('B_THING', [say('self', 'L_B_01_01')]);
+    w.fn('CHAIR_S1', [say('other', 'L_CHAIR_15_01')]);
+    w.fn('LEVEL_ONLY', [say('other', 'L_LEVEL_15_01')]);
+  }, { notes: { ...NOTES, startedByLevel: ['LEVEL_ONLY', 'NOT_IN_THIS_GAME'] } });
+  for (const key of ['L_EVENT_15_01', 'L_ZS_01_01', 'L_B_01_01', 'L_CHAIR_15_01', 'L_LEVEL_15_01']) assert.equal(status(key), 'trigger', key);
+});
+
+test('a trigger\'s place is the outermost function that itself says something', async () => {
+  const index = await indexOf(w => {
+    w.fn('KM_PERFRAME', [call('SCENE'), call('OTHER_SCENE')]);
+    w.fn('SCENE', [say('other', 'L_SCENE_15_01'), call('MIDDLE')]);
+    w.fn('MIDDLE', [call('SAYS')]);
+    w.fn('SAYS', [say('other', 'L_SAYS_15_01')]);
+    w.fn('OTHER_SCENE', [call('SAYS'), call('OTHER_SCENE')]);
+  });
+  assert.deepEqual(ids(index.places('L_SAYS_15_01')), ['SCENE']);
+  const c = index.conversation(index.places('L_SAYS_15_01')[0]);
+  assert.deepEqual([c.npc, c.npcStarts, c.topic], [null, false, null]);
+  assert.equal(c.steps[0].who.name, 'Marvin');
+});
+
+test('menus that lead to each other belong to the topic they start from, or else to the first of them', async () => {
+  const menus = (w, a, b) => {
+    w.fn(a, [say('self', `L_${a}_01_01`), clear(), add('Dál', b)]);
+    w.fn(b, [say('self', `L_${b}_01_01`), clear(), add('Zpátky', a), add('Konec', 'BYE')]);
+  };
+  const index = await indexOf(w => {
+    w.topic('DIA_KURT_HELLO', { ...KURT, text: 'Ahoj', body: [call('ONE')] });
+    menus(w, 'ONE', 'TWO');
+    menus(w, 'THREE', 'FOUR');
+    w.fn('BYE', [say('self', 'L_BYE_01_01'), stop()]);
+    w.fn('ZS_ROUTINE', [call('THREE')]);
+  });
+  for (const key of ['L_ONE_01_01', 'L_TWO_01_01']) assert.deepEqual(ids(index.places(key)), ['DIA_KURT_HELLO'], key);
+  for (const key of ['L_THREE_01_01', 'L_FOUR_01_01']) assert.deepEqual(ids(index.places(key)), ['THREE'], key);
+  assert.deepEqual(ids(index.places('L_BYE_01_01')), ['DIA_KURT_HELLO', 'THREE']);
+});
+
+test('missing, unplaced and other strings', async () => {
+  const index = await indexOf(w => w.topic('DIA_KURT_HELLO', { ...KURT, text: 'Ahoj', body: hello }));
+  assert.deepEqual(['DIA_New_Line_15_01', 'DIA_New_Choice', 'DIA_New_Description', 'ITFO_APPLE_Name', '', null].map(index.status),
+    ['missing', 'unplaced', 'unplaced', 'other', 'other', 'other']);
+  assert.deepEqual(index.places('ITFO_APPLE_Name'), []);
+});
+
+test('placeByText finds a choice or topic by exactly the game\'s text', async () => {
+  const index = await indexOf(w => {
+    w.topic('DIA_KURT_HELLO', { ...KURT, text: 'Ahoj', body: [add('Ano, platí.', 'YES'), add(null, 'NO')] });
+    w.fn('YES', [stop()]);
+    w.fn('NO', [stop()]);
+  });
+  assert.deepEqual(ids(index.placeByText('Ano, platí.')), ['DIA_KURT_HELLO']);
+  assert.deepEqual(ids(index.placeByText('Ahoj')), ['DIA_KURT_HELLO']);
+  assert.deepEqual(index.placeByText('Ano'), []);
+});
+
+test('quest titles by code', async () => {
+  const index = await indexOf(w => w.constant('TOPIC_SQ116', 'Zlatá horečka'));
+  assert.equal(index.questTitle('SQ116'), 'Zlatá horečka');
+  assert.equal(index.questTitle('SQ999'), null);
+});
+
+test('building gives the page a turn before a slice gets long', async () => {
+  let t = 0, turns = 0;
+  const index = await indexOf(w => {
+    for (let i = 0; i < 300; i++) w.topic(`DIA_KURT_${i}`, { ...KURT, text: 'Ahoj', body: [say('self', `DIA_Kurt_${i}_01_01`)] });
+  }, { sliceMs: 30, now: () => (t += 1), yieldFn: async () => { turns++; } });
+  assert.ok(turns > 5, `${turns} turns`);
+  assert.ok(index.stats.longestSliceMs <= 40, `${index.stats.longestSliceMs} ms`);
+});
+
+test('scripts without conversations give an empty index', async () => {
+  const { createDatBuilder } = require('./helpers/makeDat.js');
+  const script = require('../CoM_MOTD_Crowdin_PL_Injector/src/scriptFile.js').parse(createDatBuilder().build().buffer);
+  const index = await dialogueIndex.build(script, await speakers.analyze(script), { notes: NOTES });
+  assert.equal(index.stats.topics, 0);
+  assert.equal(index.status('DIA_X_15_01'), 'missing');
 });
