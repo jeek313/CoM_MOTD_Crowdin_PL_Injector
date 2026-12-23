@@ -62,7 +62,14 @@ function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {}
     getLine: line => known.get((line.shared ? `SVM_COMMON_${line.shared}` : line.key).toUpperCase()) || null,
     byId: id => [...known.values()].find(s => s.id === id) || null,
   };
-  const ui = { render: (view, state) => renders.push({ view, state }), setProgress: f => calls.push(['progress', f]) };
+  const ui = { render: (view, state) => renders.push({ view, state }), setProgress: f => calls.push(['progress', f]), focusBox: () => { calls.push(['focusBox']); return true; } };
+  const crowdin = { id: null, isEditable: true, texts: {}, presses: [], reads: 0, listeners: [] }; // Crowdin's own box; `id`: the string that is open
+  const box = {
+    read: id => { crowdin.reads++; return id === crowdin.id ? { text: crowdin.texts[id] ?? stringOf(id.slice(3)).cs, isEditable: crowdin.isEditable } : null; },
+    write: (id, text) => { if (id !== crowdin.id) return false; crowdin.texts[id] = text; return true; },
+    save: id => { crowdin.presses.push([id, crowdin.texts[id]]); return 'pressed'; },
+    onSaved: fn => { crowdin.listeners.push(fn); },
+  };
   const listeners = [];
   const engine = {
     playing: false, position: 1, duration: 4, loaded: null,
@@ -79,23 +86,26 @@ function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {}
     names,
     createUi: h => { handlers = h; return ui; },
     createJump: fail => { onFail = fail; return string => new Promise(done => jumps.push({ string, done })); },
-    strings, engine,
+    strings, engine, box,
     hasRecording: () => true,
     loadAudio: async (key, voice) => { calls.push(['audio', key, voice]); if (key === 'DIA_KURT_A_01_09') throw new Error('broken'); return { key }; },
     onPlay: () => calls.push(['onPlay']),
     onAction: id => calls.push(['action', id]),
     frame: fn => frames.push(fn),
-    wait: () => new Promise(done => timers.push(done)),
+    wait: ms => new Promise(done => timers.push({ ms, done })),
   });
   section.setIndex(index);
   const flush = async () => { for (let i = 0; i < 4; i++) { frames.splice(0).forEach(fn => fn()); await settle(); } };
-  const select = async key => { section.setString({ key, stringId: idOf(key) }); await flush(); };
+  const select = async key => { crowdin.id = idOf(key); section.setString({ key, stringId: idOf(key) }); await flush(); };
   if (isVisible) handlers.onVisible(true);
   return {
-    section, handlers, calls, renders, pending, engine, jumps, select, flush, known, idOf,
-    timers: async () => { timers.splice(0).forEach(fn => fn()); await flush(); },
+    section, crowdin, handlers, calls, renders, pending, engine, jumps, select, flush, known, idOf,
+    /** Lets time pass: all waits end, or those of at most `most` milliseconds. */
+    timers: async (most = Infinity) => { const due = timers.filter(w => w.ms <= most); for (const w of due) { timers.splice(timers.indexOf(w), 1); w.done(); } await flush(); },
     manual: () => { isManual = true; }, fail: url => onFail(url),
     last: () => renders.at(-1), rows: () => renders.at(-1).view.rows, row: key => renders.at(-1).view.rows.find(r => r.key === key),
+    report: async id => { crowdin.listeners.forEach(fn => fn(id)); await flush(); },
+    focused: () => calls.filter(c => c[0] === 'focusBox').length,
     requests: () => calls.filter(c => ['load', 'refresh', 'findCzech', 'polish'].includes(c[0])),
     named: () => calls.filter(c => c[0] === 'names').map(c => c.slice(1)),
   };
@@ -722,4 +732,125 @@ test('a string outside conversations: only a message, no requests', async () => 
   await t.select('ITEM_NAME');
   assert.equal(t.last().view.message, 'Not part of a conversation');
   assert.deepEqual(t.requests(), []);
+});
+
+// ---- editing ----
+
+const FIRST = 'DIA_KURT_A_01_01', LAST = 'DIA_KURT_A_01_09';
+
+test('the selected string can be edited while the section is open', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  await t.timers();
+  assert.deepEqual(t.last().state.editor, { id: t.idOf(FIRST), text: `cs ${FIRST}`, isEditable: true, isChanged: false, isBusy: false, message: null });
+  await t.select(LAST);
+  assert.equal(t.last().state.editor.id, t.idOf(LAST));
+  t.handlers.onVisible(false);
+  await t.timers();
+  const { reads } = t.crowdin;
+  await t.timers();
+  assert.equal(t.crowdin.reads, reads); // Crowdin's box isn't looked at any more
+  t.handlers.onVisible(true);
+  await t.flush();
+  assert.equal(t.last().state.editor.id, t.idOf(LAST));
+});
+
+test('without the game\'s conversations nothing is edited', async () => {
+  const t = setup({ index: null });
+  await t.select(FIRST);
+  assert.equal(t.crowdin.reads, 0);
+  t.section.setIndex(fakeIndex());
+  await t.flush();
+  assert.equal(t.last().state.editor.id, t.idOf(FIRST));
+});
+
+test('typing goes into Crowdin\'s box, and saving presses Crowdin\'s Save', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  t.handlers.onType('Nazdar.');
+  assert.deepEqual([t.crowdin.texts, t.crowdin.presses], [{ [t.idOf(FIRST)]: 'Nazdar.' }, []]);
+  await t.flush();
+  assert.equal(t.last().state.editor.isChanged, true);
+  t.handlers.onSave();
+  await t.flush();
+  assert.deepEqual(t.crowdin.presses, [[t.idOf(FIRST), 'Nazdar.']]);
+  assert.equal(t.last().state.editor.isBusy, true);
+});
+
+test('a saved string: its text, mark and percentages are asked for again', async () => {
+  const t = setup({ texts: { [FIRST]: { status: 'untranslated', cs: '' } } });
+  await t.select(FIRST);
+  await t.timers();
+  const { approved } = t.last().state.progress;
+  t.calls.length = 0;
+  t.known.set(FIRST, { ...t.known.get(FIRST), cs: 'Nazdar.', status: 'approved' });
+  await t.report(t.idOf(FIRST));
+  assert.deepEqual(t.requests(), [['refresh', t.idOf(FIRST)]]);
+  assert.deepEqual([t.row(FIRST).cs, t.row(FIRST).status], ['Nazdar.', 'approved']);
+  assert.ok(t.last().state.progress.approved > approved);
+});
+
+test('a string saved while the section is closed is loaded again when it opens', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  t.handlers.onVisible(false);
+  t.calls.length = 0;
+  await t.report(t.idOf(FIRST));
+  assert.deepEqual(t.requests(), []);
+  t.handlers.onVisible(true);
+  await t.flush();
+  assert.ok(t.requests().some(c => c[0] === 'load' && c.at(-1) === 'again'));
+});
+
+test('a click on Czech text: the cursor goes into the section\'s box once Crowdin is there', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  t.handlers.onLine(t.idOf(LAST), true);
+  await t.flush();
+  assert.equal(t.focused(), 0);
+  await t.select(LAST);
+  assert.equal(t.focused(), 1);
+  await t.timers();
+  assert.equal(t.focused(), 1);
+  t.handlers.onLine(t.idOf(FIRST), false);
+  await t.select(FIRST);
+  assert.equal(t.focused(), 1);
+});
+
+test('a click on the Czech text of the selected line puts the cursor there at once', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  t.handlers.onLine(t.idOf(FIRST), false);
+  assert.equal(t.focused(), 0);
+  t.handlers.onLine(t.idOf(FIRST), true);
+  assert.deepEqual([t.focused(), t.jumps.length], [1, 0]);
+});
+
+test('Crowdin\'s box comes a moment later: the cursor waits for it, but only for a second', async () => {
+  for (const isLate of [false, true]) {
+    const t = setup();
+    await t.select(FIRST);
+    t.crowdin.isEditable = false;
+    t.handlers.onLine(t.idOf(LAST), true);
+    await t.select(LAST);
+    assert.equal(t.focused(), 0);
+    if (isLate) await t.timers(); // the second is over
+    t.crowdin.isEditable = true;
+    await t.timers(300);
+    assert.equal(t.focused(), isLate ? 0 : 1);
+  }
+});
+
+test('the line couldn\'t be opened, or Crowdin ended up elsewhere: the cursor isn\'t taken', async () => {
+  for (const outcome of ['failed', 'cancelled', 'row']) {
+    const t = setup();
+    await t.select(FIRST);
+    t.handlers.onLine(t.idOf(LAST), true);
+    await t.select('DIA_KURT_B_01_01');
+    t.jumps[0].done(outcome);
+    await t.flush();
+    await t.timers();
+    await t.select(LAST); // later, by a click in Crowdin
+    assert.equal(t.focused(), 0, outcome);
+  }
 });

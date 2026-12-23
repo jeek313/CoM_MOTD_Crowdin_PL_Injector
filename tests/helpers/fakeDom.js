@@ -41,7 +41,8 @@ class Element {
   }
   append(...nodes) { for (const n of nodes) this.insertBefore(typeof n === 'string' ? this.ownerDocument.createTextNode(n) : n, null); }
   before(node) { this.parentNode.insertBefore(node, this); }
-  remove() { if (!this.parentNode) return; this.parentNode.childNodes = this.parentNode.childNodes.filter(n => n !== this); this.parentNode = null; }
+  contains(node) { for (let n = node; n; n = n.parentNode || n.host) if (n === this) return true; return false; }
+  remove() { if (!this.parentNode) return; if (this.contains(this.ownerDocument.focused)) this.ownerDocument.focused = null; this.parentNode.childNodes = this.parentNode.childNodes.filter(n => n !== this); this.parentNode = null; }
   replaceChildren(...nodes) { for (const n of [...this.childNodes]) n.remove(); this.append(...nodes); }
   get textContent() { return this.childNodes.map(n => n.textContent).join(''); }
   set textContent(v) { this.replaceChildren(); if (v !== '') this.append(this.ownerDocument.createTextNode(String(v))); }
@@ -81,6 +82,14 @@ class Element {
     for (const el of path) run(el, false);
     return event;
   }
+  // Text boxes: setting the text puts the caret at its end, and taking the box out of the page loses the focus.
+  get value() { return this.text ?? ''; }
+  set value(v) { this.text = String(v); this.setSelectionRange(this.text.length, this.text.length); }
+  setSelectionRange(start, end) { const most = this.value.length; this.selectionStart = Math.min(start, most); this.selectionEnd = Math.min(end, most); }
+  focus() { if (this.isConnected) this.ownerDocument.focused = this; }
+  get activeElement() { const { focused } = this.ownerDocument; return focused && this.contains(focused) ? focused : null; }
+
+  dispatchEvent(event) { return !this.dispatch(event.type, event).defaultPrevented; }
   click() { if (!this.disabled) this.dispatch('click'); }
 
   get isShown() { for (let n = this; n; n = n.parentNode || n.host) if (n.hidden || (n.classList.contains('tab-pane') && !n.classList.contains('active'))) return false; return true; }
@@ -107,6 +116,7 @@ function fakeDom() {
   const stored = new Map();
   let timers = [], timerCount = 0;
   const doc = {
+    focused: null,
     createElement: tag => new Element(doc, tag),
     createElementNS: (ns, tag) => new Element(doc, tag),
     createTextNode: text => ({ textContent: String(text), parentNode: null, remove() { if (this.parentNode) { this.parentNode.childNodes = this.parentNode.childNodes.filter(n => n !== this); this.parentNode = null; } } }),
@@ -116,7 +126,7 @@ function fakeDom() {
     addEventListener: (...args) => doc.documentElement.addEventListener(...args),
     removeEventListener: (...args) => doc.documentElement.removeEventListener(...args),
     defaultView: {
-      ResizeObserver, IntersectionObserver, setTimeout: (fn, ms = 0) => { timers.push({ id: ++timerCount, fn, ms }); return timerCount; }, clearTimeout: id => { timers = timers.filter(t => t.id !== id); },
+      ResizeObserver, IntersectionObserver, Event: class { constructor(type, init) { Object.assign(this, { type }, init); } }, setTimeout: (fn, ms = 0) => { timers.push({ id: ++timerCount, fn, ms }); return timerCount; }, clearTimeout: id => { timers = timers.filter(t => t.id !== id); },
       localStorage: { getItem: k => (stored.has(k) ? stored.get(k) : null), setItem: (k, v) => stored.set(k, String(v)), removeItem: k => stored.delete(k) },
     },
   };

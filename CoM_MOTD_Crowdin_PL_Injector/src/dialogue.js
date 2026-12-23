@@ -9,6 +9,7 @@
   const dialogueView = NS.dialogueView || require('./dialogueView.js');
   const wordCount = NS.wordCount || require('./wordCount.js');
   const linePlayer = NS.linePlayer || require('./linePlayer.js');
+  const lineEditor = NS.lineEditor || require('./lineEditor.js');
 
   const LOG = '[CoM_MOTD_Crowdin_PL_Injector]';
   const SAVED_AFTER_MS = 1500; // Crowdin moves to the next string before the last one is saved
@@ -22,6 +23,7 @@
    * @param {object} deps.strings                                           from crowdinStrings
    * @param {object} deps.names                                             from characterNames
    * @param {object} deps.engine                                            from playback, the section's own
+   * @param {object} deps.box                                               from crowdinBox
    * @param {(key: string) => boolean} deps.hasRecording
    * @param {(key: string, voice: number|null) => Promise<object|null>} deps.loadAudio
    * @param {() => void} deps.onPlay                                        a line here starts playing
@@ -29,7 +31,7 @@
    * @param {(fn: () => void) => void} deps.frame                           requestAnimationFrame
    * @param {(ms: number) => Promise<void>} deps.wait
    */
-  function create({ createUi, createJump, strings, names, engine, hasRecording, loadAudio, onPlay, onAction, frame, wait }) {
+  function create({ createUi, createJump, strings, names, engine, box, hasRecording, loadAudio, onPlay, onAction, frame, wait }) {
     let index = null;
     let notice = null;         // why there is no index
     let isVisible = false;
@@ -43,6 +45,8 @@
     let problem = null;        // a jump or a recording that failed
     let opening = null;        // ID of the string a click is opening
     let deferred = null;       // a string Crowdin selected on the way there
+    let cursorFor = null;      // ID of the string whose text box gets the cursor as soon as it is there
+    let isListening = false;   // to what Crowdin saves
     let isDrawing = false;
     const showGuard = util.createLatestGuard(), neighbourGuard = util.createLatestGuard();
     const polish = new Map();  // string's ID -> text, null when there is none
@@ -50,8 +54,10 @@
     const missing = new Set(); // IDs whose Polish failed, or was dropped when the section closed: asked for again when the user goes on
     const byText = new Map();  // Czech text -> the choices in Crowdin that have it
 
-    const ui = createUi({ onLine, onPlay: onPlayLine, onToggle, onToggleAll, onPlace, onNeighbour, onVisible, onRowsShown: ids => ids.forEach(askPolish), onAction: onUiAction });
+    const ui = createUi({ onLine, onPlay: onPlayLine, onToggle, onToggleAll, onPlace, onNeighbour, onVisible, onRowsShown: ids => ids.forEach(askPolish), onAction: onUiAction,
+      onType: text => editor.type(text), onSave: () => editor.save() });
     const player = linePlayer.create({ engine, loadAudio, onPlay, frame, onChange: drawSoon, onProgress: ui.setProgress });
+    const editor = lineEditor.create({ box, wait, onChange: drawSoon, savedText: id => (strings.byId(id) || {}).cs });
     const jump = createJump(url => { problem = messages.dialogue.jumpFailed(url); });
 
     // ---- reading a conversation ----
@@ -130,10 +136,12 @@
       ui.render(view, {
         progress: progressOf(open || {}),
         neighbours: neighbours && { previous: buttonOf(neighbours.previous), next: buttonOf(neighbours.next) },
-        playingKey: player.isPlaying ? player.id : null, canPlay: hasRecording, openingId: opening,
+        playingKey: player.isPlaying ? player.id : null, canPlay: hasRecording, openingId: opening, editor: editor.state,
         notice: problem || (open && open.failure ? failureNotice(open.failure) : null) || notice,
       });
       if (view) view.needPolish.forEach(askPolish);
+      const { state } = editor;
+      if (cursorFor && !opening && state && state.id === cursorFor && state.isEditable && ui.focusBox()) cursorFor = null;
     }
 
     /** Draws once for everything that arrives until the next frame. */
@@ -293,6 +301,7 @@
 
     function onVisible(visible) {
       isVisible = visible;
+      followString();
       if (!visible) {
         showGuard.next();
         strings.cancel();
@@ -334,7 +343,7 @@
       await load(false, null);
       if (!neighbourGuard.isCurrent(token)) return;
       const first = open === shown && isVisible ? firstString(shown) : null;
-      if (first) onLine(first.id, true);
+      if (first) openLine(first.id, true);
       else if (opening === NEXT) arrive(null, true);
     }
 
@@ -345,8 +354,22 @@
       if (next) change(next, failure, isStaying); else draw();
     }
 
+    /** @param {boolean} isEdit  the Czech text was clicked: the cursor goes into the section's own box, not Crowdin's */
+    function onLine(id, isEdit) {
+      cursorFor = isEdit ? id : null;
+      if (id !== current.stringId || opening) { openLine(id); return; }
+      draw(); // the box may have to move: a string can be there twice
+      waitForBox();
+    }
+
+    /** Crowdin may show its box a moment after the string. Later, the cursor would be taken from something else. */
+    function waitForBox() {
+      const id = cursorFor;
+      if (id) wait(ARRIVED_AFTER_MS).then(() => { if (cursorFor === id && !opening) cursorFor = null; });
+    }
+
     /** Opens a line in Crowdin. The section stays as it is until Crowdin is there. */
-    async function onLine(id, isStaying = false) {
+    async function openLine(id, isStaying = false) {
       const string = strings.byId(id);
       if (!string || id === opening || (id === current.stringId && !opening)) return;
       problem = null;
@@ -375,10 +398,25 @@
 
     // ---- the editor ----
 
+    /** The selected string is the one that can be edited. */
+    function followString() {
+      const id = isVisible && index ? current.stringId : null;
+      if (id && !isListening) { isListening = true; box.onSaved(onSaved); }
+      editor.select(id);
+    }
+
+    function onSaved(id) {
+      if (!isVisible) { isChangedWhileHidden = true; return; }
+      strings.refresh(id).then(drawSoon).catch(() => { /* it's asked for again when Crowdin leaves the string */ });
+    }
+
     function change(next, message = null, isStaying = false) {
       const left = current.stringId;
       current = next;
       problem = message;
+      if (cursorFor !== next.stringId) cursorFor = null;
+      followString();
+      waitForBox();
       if (!isVisible) { isChangedWhileHidden = true; return; }
       if (isStaying) draw(); else show();
       // Most likely edited: ask for it again.
@@ -397,6 +435,7 @@
         index = next;
         player.stop();
         open = null;
+        followString();
         if (isVisible) show();
       },
       /** @param {object|null} next  what to show while there is no index, in the player's status format */

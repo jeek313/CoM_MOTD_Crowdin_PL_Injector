@@ -39,7 +39,7 @@ function setup({ doc = fakeDom(), isOpen = true } = {}) {
   doc.heightOf = el => (/^(row|lab)\b/.test(el.className) ? 20 : el.className === 'hdr' ? 26 : null);
   doc.isPositioned = el => el.className === 'conv';
   const calls = [];
-  const handlers = Object.fromEntries(['onLine', 'onPlay', 'onToggle', 'onToggleAll', 'onPlace', 'onNeighbour', 'onVisible', 'onRowsShown', 'onAction'].map(name => [name, (...args) => calls.push([name, ...args])]));
+  const handlers = Object.fromEntries(['onLine', 'onPlay', 'onToggle', 'onToggleAll', 'onPlace', 'onNeighbour', 'onVisible', 'onRowsShown', 'onAction', 'onType', 'onSave'].map(name => [name, (...args) => calls.push([name, ...args])]));
   const ui = dialogueUi.create(doc, handlers);
   const panel = crowdinPanel(doc);
   ui.mount(panel);
@@ -205,7 +205,7 @@ test('a click on a row calls onLine; on a dimmed choice it does not', () => {
   const { ui, rowOf, calls } = setup();
   ui.render(viewOf([line(1), choice(0), choice(1, { id: null, gameText: 'Text ve hře', en: '', cs: '', pl: null, status: null }), line(2, { id: null, en: '', cs: '', pl: null, status: null })]), {});
   for (const id of ['main/1', 'm0.0', 'm0.1', 'main/2']) rowOf(id).querySelector('.go').click();
-  assert.deepEqual(calls.filter(c => c[0] === 'onLine'), [['onLine', '1'], ['onLine', 'c0']]);
+  assert.deepEqual(calls.filter(c => c[0] === 'onLine'), [['onLine', '1', false], ['onLine', 'c0', false]]);
   assert.ok(rowOf('m0.1').classList.contains('dim'));
   assert.match(rowOf('m0.1').textContent, /Text ve hře/);
   assert.match(rowOf('main/2').textContent, /K_2.*Not found in Crowdin/);
@@ -491,4 +491,128 @@ test('themes', () => {
   ui.setTheme('dark', 'rgb(44, 49, 57)');
   assert.equal(pane().children[0].getAttribute('data-theme'), 'dark');
   assert.equal(pane().children[0].style['--panel'], 'rgb(44, 49, 57)');
+});
+
+// ---- the text box ----
+
+const editing = (id, text, more = {}) => ({ editor: { id: String(id), text, isEditable: true, isChanged: false, isBusy: false, message: null, ...more } });
+const czech = (rowOf, id) => rowOf(id).querySelector('[data-lang="cs"]');
+
+test('the selected line\'s Czech text is a box, in columns and stacked; others are text', () => {
+  const { ui, rowOf, all, press } = setup();
+  for (const layout of ['Columns', 'Stacked']) {
+    press(layout);
+    ui.render(viewOf([line(1), line(2, { selected: true })]), editing(2, 'cs 2'));
+    assert.equal(all('textarea').length, 1, layout);
+    const box = czech(rowOf, 'main/2').querySelector('textarea');
+    assert.deepEqual([box.value, box.getAttribute('lang'), box.getAttribute('aria-label')], ['cs 2', 'cs', 'Czech translation']);
+    assert.equal(czech(rowOf, 'main/2').querySelector('span[lang="cs"]').hidden, true);
+    assert.equal(czech(rowOf, 'main/1').querySelector('[lang="cs"]').hidden, false);
+  }
+  press('Czech');
+  assert.equal(all('textarea').length, 0);
+  press('Czech');
+  assert.equal(all('textarea').length, 1);
+});
+
+test('not editable, or no string selected: plain text, as before', () => {
+  const { ui, rowOf, all } = setup();
+  const rows = [line(1, { selected: true })];
+  for (const state of [editing(1, 'cs 1', { isEditable: false }), { editor: null }, {}, editing(7, 'another string')]) {
+    ui.render(viewOf(rows), editing(1, 'cs 1'));
+    assert.equal(all('textarea').length, 1);
+    ui.render(viewOf(rows), state);
+    assert.equal(all('textarea').length, 0);
+    assert.equal(czech(rowOf, 'main/1').querySelector('[lang="cs"]').hidden, false);
+  }
+});
+
+test('a string that is there twice has the box only in the clicked row', () => {
+  const { ui, rowOf, all } = setup();
+  const rows = [choice(0, { id: '1', cs: 'cs 1', selected: true }), line(1, { selected: true })];
+  const boxIn = () => all('textarea').map(b => b.closest('.row').dataset.row);
+  ui.render(viewOf(rows), editing(1, 'cs 1'));
+  assert.deepEqual(boxIn(), ['m0.0']);
+  rowOf('main/1').querySelector('.go').click();
+  ui.render(viewOf(rows), editing(1, 'cs 1'));
+  assert.deepEqual(boxIn(), ['main/1']);
+  assert.equal(czech(rowOf, 'm0.0').querySelector('[lang="cs"]').hidden, false);
+  rowOf('m0.0').querySelector('.tw').click(); // opening the branch isn't a reason to take the box away
+  ui.render(viewOf([line(9), ...rows]), editing(1, 'cs 1'));
+  assert.equal(boxIn().length, 1);
+});
+
+test('typing survives a redraw: same node, same caret, same text', () => {
+  const { doc, ui, q, calls } = setup();
+  ui.render(viewOf([line(1, { selected: true, pl: undefined }), line(2)]), editing(1, 'cs 1'));
+  const box = q('textarea');
+  box.focus();
+  box.value = 'cs new 1';
+  box.setSelectionRange(6, 6);
+  box.dispatch('input');
+  assert.deepEqual(calls, [['onType', 'cs new 1']]);
+  doc.resized(); // a redraw before the controller has answered
+  assert.deepEqual([box.value, box.selectionStart], ['cs new 1', 6]);
+  ui.render(viewOf([line(0), line(1, { selected: true, pl: 'pl 1' }), line(2)]), editing(1, 'cs new 1', { isChanged: true }));
+  assert.equal(q('textarea'), box);
+  assert.deepEqual([box.value, box.selectionStart, box.selectionEnd, doc.focused === box], ['cs new 1', 6, 6, true]);
+});
+
+test('another text from Crowdin replaces the one in the box; the caret stays as far as it can', () => {
+  const { doc, ui, q } = setup();
+  ui.render(viewOf([line(1, { selected: true })]), editing(1, 'cs 1'));
+  const box = q('textarea');
+  box.focus();
+  box.setSelectionRange(2, 2);
+  ui.render(viewOf([line(1, { selected: true })]), editing(1, 'a suggestion'));
+  assert.deepEqual([box.value, box.selectionStart, doc.focused === box], ['a suggestion', 2, true]);
+});
+
+test('the box goes to another line: the cursor doesn\'t go with it by itself', () => {
+  const { doc, ui, q, rowOf } = setup();
+  ui.render(viewOf([line(1, { selected: true }), line(2)]), editing(1, 'cs 1'));
+  q('textarea').focus();
+  ui.render(viewOf([line(1), line(2, { selected: true })]), editing(2, 'cs 2'));
+  assert.equal(q('textarea').closest('.row'), rowOf('main/2'));
+  assert.equal(doc.focused, null);
+  assert.equal(ui.focusBox(), true);
+  assert.deepEqual([doc.focused, q('textarea').selectionStart], [q('textarea'), 4]);
+  ui.render(viewOf([line(1)]), {});
+  assert.equal(ui.focusBox(), false);
+});
+
+test('Ctrl+Enter and "Save" reach onSave; no key reaches Crowdin', () => {
+  const { doc, ui, q, calls } = setup(), seen = [];
+  const types = ['keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'paste', 'cut', 'copy', 'contextmenu', 'mousedown', 'click'];
+  for (const type of types) doc.body.addEventListener(type, e => seen.push(e.type));
+  ui.render(viewOf([line(1, { selected: true })]), editing(1, 'cs new', { isChanged: true }));
+  const box = q('textarea');
+  for (const type of types) assert.equal(box.dispatch(type, { key: 'Enter' }).defaultPrevented, false, type); // the box works as any other
+  assert.deepEqual([seen, calls.filter(c => c[0] !== 'onType')], [[], []]);
+  assert.equal(box.dispatch('keydown', { key: 'Enter', ctrlKey: true }).defaultPrevented, true);
+  assert.equal(box.dispatch('keydown', { key: 'Enter', metaKey: true }).defaultPrevented, true);
+  q('.save').click();
+  assert.deepEqual(calls.filter(c => c[0] !== 'onType'), [['onSave'], ['onSave'], ['onSave']]);
+  assert.equal(q('.save').dispatch('mousedown').defaultPrevented, true); // the cursor stays in the box
+});
+
+test('"Save" is there only after a change; messages are under the box', () => {
+  const { ui, q } = setup();
+  const show = more => { ui.render(viewOf([line(1, { selected: true })]), editing(1, 'cs 1', more)); return [q('.save').hidden, q('.save').textContent, !!q('.save').disabled, q('.problem').hidden, q('.problem').textContent]; };
+  assert.deepEqual(show({}), [true, 'Save', false, true, '']);
+  assert.deepEqual(show({ isChanged: true }), [false, 'Save', false, true, '']);
+  assert.deepEqual(show({ isChanged: true, isBusy: true }), [false, 'Saving…', true, true, '']);
+  assert.deepEqual(show({ isChanged: true, message: 'Not yet.' }), [false, 'Save', false, false, 'Not yet.']);
+});
+
+test('a click on Czech text asks for the box, elsewhere in the row not', () => {
+  const { ui, rowOf, q, calls } = setup();
+  ui.render(viewOf([line(1), line(2, { selected: true })]), editing(2, 'cs 2'));
+  const text = lang => rowOf('main/1').querySelector(`[lang="${lang}"]`);
+  for (const lang of ['cs', 'en', 'pl']) text(lang).dispatch('click');
+  assert.deepEqual(calls, [['onLine', '1', true], ['onLine', '1', false], ['onLine', '1', false]]);
+  calls.length = 0;
+  q('textarea').dispatch('click');
+  q('.save').dispatch('click');
+  assert.deepEqual(calls, [['onSave']]);
 });

@@ -123,6 +123,12 @@
     jumpFailed: url => ({ message: "Couldn't open this line.", tone: 'warn', link: { href: url, label: 'Open it in a new tab' } }),
   };
 
+  // Under the text box in the Dialogue section.
+  const editor = {
+    SEVERAL: 'Several strings are selected in Crowdin. Save there, or select only this one.',
+    NOT_SAVED: "Crowdin hasn't saved this yet. See its message next to the translation.",
+  };
+
   // The play button's tooltips in Side-by-Side.
   const sideBySide = { PLAY: 'Play the Polish recording', PAUSE: 'Pause', NO_RECORDING: 'No recording', SETUP: 'Complete the setup first: select a line to see how' };
 
@@ -135,7 +141,7 @@
     return entries.find(e => e.voice != null && e.voice === lastVoice) || entries[0];
   }
 
-  const api = { DLC_URL, POLISH_UNAVAILABLE, status, dialogue, sideBySide, looksSpoken, chooseEntry };
+  const api = { DLC_URL, POLISH_UNAVAILABLE, status, dialogue, editor, sideBySide, looksSpoken, chooseEntry };
   NS.messages = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);

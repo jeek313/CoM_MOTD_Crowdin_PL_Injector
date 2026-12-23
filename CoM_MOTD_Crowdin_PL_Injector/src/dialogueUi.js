@@ -1,6 +1,6 @@
 // Draws the "Dialogue" section: an icon and a pane in Crowdin's right panel, with the conversation in a shadow root.
-// Only draws and reports clicks; what to show comes from dialogueView.js. Never takes the focus from Crowdin's
-// translation box, and shows all texts literally.
+// Only draws, and reports clicks and typing; what to show comes from dialogueView.js. Takes the focus from Crowdin's
+// translation box only for its own box in the selected line, and shows all texts literally.
 (function (root) {
   'use strict';
   const NS = (root.CoMPL = root.CoMPL || {});
@@ -74,7 +74,7 @@
     .row { position: relative; display: flex; align-items: flex-start; gap: 9px; padding: 6px 12px 6px calc(20px + var(--i) * 18px); }
     .row:hover { background: var(--hover); }
     .row[aria-busy] { background: var(--hover); box-shadow: inset 3px 0 var(--track); cursor: progress; }
-    .row[aria-busy] button { cursor: progress; }
+    .row[aria-busy] :is(button, .go) { cursor: progress; }
     .row[aria-current] { background: var(--current); box-shadow: inset 3px 0 var(--accent); }
     .p { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; background: var(--track); color: var(--ink); }
     .p svg { width: 13px; height: 13px; fill: currentColor; stroke: none; }
@@ -82,8 +82,8 @@
     .p:disabled { opacity: .35; }
     .ci { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--muted); }
     .ci svg { width: 18px; height: 18px; stroke-width: 2; }
-    .go { flex: 1 1 auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-    .go:disabled { color: inherit; }
+    .go { flex: 1 1 auto; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
+    .dim .go { cursor: default; }
     .cell { display: block; }
     .cell + .cell { color: var(--muted); font-size: 12.5px; }
     .cell + .cell[data-lang="cs"] { font-style: italic; }
@@ -92,6 +92,19 @@
     .cols .again { display: inline; }
     .dim, .missing { color: var(--muted); }
     .missing { font-style: italic; }
+    /* The text box is as tall as its text: a hidden copy behind it takes the space. */
+    .edit { display: block; margin: 2px 0; color: var(--ink); font-style: normal; hyphens: manual; cursor: auto; }
+    .grow { display: grid; }
+    .grow::after { content: attr(data-text) " "; visibility: hidden; }
+    .grow::after, .grow textarea { grid-area: 1 / 1; box-sizing: border-box; min-width: 0; margin: 0; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px;
+      font: inherit; letter-spacing: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .grow textarea { width: 100%; height: 100%; resize: none; overflow: hidden; background: var(--panel); color: inherit; }
+    .grow textarea:focus { outline: 0; border-color: var(--accent); }
+    .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; }
+    .tools > * { margin-top: 4px; }
+    .save { padding: 1px 10px; border-radius: 4px; background: var(--accent); color: var(--on-accent); font-weight: 500; }
+    .save:disabled { opacity: .6; }
+    .problem { color: var(--warn); font-weight: 500; }
     .chip { display: inline-block; font-size: 11px; font-weight: 500; font-style: normal; line-height: 16px; padding: 0 5px; margin-inline-end: 4px;
       border: 1px solid var(--line); border-radius: 3px; color: var(--muted); white-space: nowrap; }
     .size { color: var(--muted); font-size: 12px; white-space: nowrap; }
@@ -137,8 +150,9 @@
 
   /**
    * @param {Document} doc
-   * @param {object} handlers  onLine(id), onPlay(key, voice), onToggle(optionId), onToggleAll(groupId, open), onPlace(delta),
-   *   onNeighbour(delta), onVisible(visible), onRowsShown(ids), onAction(id)
+   * @param {object} handlers  onLine(id, isEdit), onPlay(key, voice), onToggle(optionId), onToggleAll(groupId, open), onPlace(delta),
+   *   onNeighbour(delta), onVisible(visible), onRowsShown(ids), onAction(id), onType(text), onSave()
+   *   isEdit: the Czech text was clicked
    */
   function create(doc, handlers) {
     const win = doc.defaultView;
@@ -248,9 +262,11 @@
       deactivate();
     }
 
-    // Keep our clicks away from Crowdin's handlers, and the focus in the translation box.
-    host.addEventListener('mousedown', e => e.preventDefault());
-    for (const type of ['mousedown', 'mouseup', 'click', 'dblclick', 'pointerdown', 'pointerup']) host.addEventListener(type, e => e.stopPropagation());
+    // Keep our clicks and keys away from Crowdin's handlers, and the focus in the translation box.
+    host.addEventListener('mousedown', e => { if (!e.composedPath().includes(box)) e.preventDefault(); });
+    for (const type of ['mousedown', 'mouseup', 'click', 'dblclick', 'pointerdown', 'pointerup', 'contextmenu', 'keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'paste', 'cut', 'copy']) {
+      host.addEventListener(type, e => e.stopPropagation());
+    }
 
     // ---- the section ----
 
@@ -348,10 +364,12 @@
     }
 
     function textRow(row, first, before, after, below) {
-      const go = noFocus(el('button', 'go', row.note && el('span', 'note', row.note), ...cells(row, before, after), below));
-      go.type = 'button';
-      go.disabled = !row.id;
-      go.addEventListener('click', () => { if (!row.id) return; clicked = row.rowId; handlers.onLine(row.id); });
+      const go = el('div', 'go', row.note && el('span', 'note', row.note), ...cells(row, before, after), below);
+      go.addEventListener('click', e => {
+        if (!row.id || edit.contains(e.target)) return;
+        clicked = row.rowId;
+        handlers.onLine(row.id, !!e.target.closest('[data-lang="cs"]'));
+      });
       const node = el('div', `row${row.id || row.loading ? '' : ' dim'}`, first, go, statusMark(row.status), el('span', 'prog'));
       if (row.selected) node.setAttribute('aria-current', 'true');
       return node;
@@ -387,6 +405,55 @@
       node.setAttribute('data-row', row.rowId);
       node.style.setProperty('--i', String(row.indent));
       return node;
+    }
+
+    // ---- the text box ----
+
+    // One for all lines: it moves into the selected one, in place of its Czech text.
+    const box = el('textarea'), grow = el('span', 'grow', box), saveButton = button('save', 'Save (Ctrl+Enter)', () => handlers.onSave(), 'Save'), problem = el('span', 'problem');
+    const edit = el('span', 'edit', grow, el('span', 'tools', saveButton, problem));
+    let boxAt = null;        // where it is: {id: the string's, rowId, text: the element it stands for}
+    box.rows = 1;
+    box.setAttribute('lang', 'cs');
+    box.setAttribute('aria-label', 'Czech translation');
+    box.addEventListener('input', () => {
+      grow.setAttribute('data-text', box.value);
+      last.state = { ...last.state, editor: { ...last.state.editor, text: box.value } }; // a redraw may come before the answer
+      if (shown) shown.isUntouched = false;
+      handlers.onType(box.value);
+    });
+    box.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      handlers.onSave();
+    });
+
+    const caretNow = () => (shadow.activeElement === box ? { id: boxAt.id, start: box.selectionStart, end: box.selectionEnd } : null);
+
+    /** Puts the box into the row it belongs to, or takes it away. @param {object|null} caret  where the cursor was before the rows were drawn */
+    function drawBox(next, editor, caret) {
+      const fitting = editor && editor.isEditable && settings.langs.cs ? next.filter(r => r.selected && r.id === editor.id) : [];
+      const row = fitting.find(r => r.rowId === clicked) || fitting.find(r => boxAt && r.rowId === boxAt.rowId) || fitting[0];
+      const cell = row ? nodeOf(row.rowId).querySelector('[data-lang="cs"]') : null;
+      if (boxAt && edit.parentNode !== cell) boxAt.text.hidden = false;
+      if (!cell) { edit.remove(); boxAt = null; return; }
+      if (edit.parentNode !== cell) {
+        const text = cell.querySelector('[lang="cs"]');
+        cell.insertBefore(edit, text.nextElementSibling);
+        text.hidden = true;
+        boxAt = { text };
+      }
+      Object.assign(boxAt, { id: editor.id, rowId: row.rowId });
+      if (box.value !== editor.text) box.value = editor.text;
+      grow.setAttribute('data-text', editor.text);
+      saveButton.hidden = !editor.isChanged;
+      saveButton.disabled = editor.isBusy;
+      saveButton.textContent = editor.isBusy ? 'Saving…' : 'Save';
+      problem.hidden = !editor.message;
+      problem.textContent = editor.message || '';
+      if (!caret || caret.id !== editor.id) return;
+      if (shadow.activeElement !== box) box.focus({ preventScroll: true });
+      if (box.selectionStart !== caret.start || box.selectionEnd !== caret.end) box.setSelectionRange(caret.start, caret.end);
     }
 
     // Polish takes one request per string, so only rows that come into view ask for it.
@@ -521,6 +588,7 @@
       const selected = selectedRow ? selectedRow.rowId : null;
       const isMoved = !isSame || shown.selected !== selected;
       const isUntouched = !isSame || (shown.isUntouched && !isMoved); // rows still grow while texts arrive: keep the start in view
+      const caret = caretNow();
 
       updateLayout();
       const heads = shownLanguages().map(([id]) => headings[usualOrder.indexOf(id)]);
@@ -531,6 +599,7 @@
       drawNear(state.neighbours || null);
       drawNotice(state.notice || null);
       drawRows(next, state);
+      drawBox(next, state.editor, caret);
       shown = view && visible ? { id: view.id, selected, isUntouched } : null;
 
       if (isUntouched) conv.scrollTop = 0;
@@ -574,13 +643,21 @@
       /**
        * @param {object|null} view  from dialogueView.build
        * @param {{playingKey?: string|null, openingId?: string|null, canPlay?: (key: string) => boolean, notice?: object|null,
-       *   progress?: object|null, neighbours?: {previous: object|null, next: object|null}|null}} state
+       *   progress?: object|null, neighbours?: {previous: object|null, next: object|null}|null, editor?: object|null}} state
        *   progress: from wordCount, undefined while it isn't known; neighbours: each {text: string|null, progress};
-       *   openingId: the string a click is opening; notice: {message, tone?, actions?: [{id, label, title?}], link?: {href, label}}
+       *   editor: the state of lineEditor; openingId: the string a click is opening; notice: {message, tone?, actions?: [{id, label, title?}], link?: {href, label}}
        */
       render(view, state = {}) {
         last = { view, state };
         redraw();
+      },
+
+      /** Puts the cursor at the end of the text box. @returns {boolean} whether there is one */
+      focusBox() {
+        if (!boxAt) return false;
+        box.focus({ preventScroll: true });
+        box.setSelectionRange(box.value.length, box.value.length);
+        return true;
       },
 
       /** @param {number} fraction  how much of the playing line has been heard */

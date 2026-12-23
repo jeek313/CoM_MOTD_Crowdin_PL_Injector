@@ -6,9 +6,19 @@ const { createBridge } = require('../CoM_MOTD_Crowdin_PL_Injector/src/lineJump.j
 
 /** A page with Crowdin's functions, and the extension's side of the bridge. */
 function setup(crowdin, opts) {
-  const doc = new EventTarget();
-  pageBridge.install(doc, () => crowdin);
-  return { doc, bridge: createBridge(doc, opts) };
+  const doc = new EventTarget(), jQuery = fakeJQuery();
+  pageBridge.install(doc, () => crowdin, () => jQuery);
+  return { doc, jQuery, bridge: createBridge(doc, opts) };
+}
+/** The page's jQuery, as far as events on the document go. */
+function fakeJQuery() {
+  let handlers = [];
+  const jQuery = () => ({
+    on(name, fn) { handlers.push({ name, fn }); return this; },
+    off(name) { handlers = handlers.filter(h => h.name !== name); return this; },
+  });
+  jQuery.trigger = (type, data) => handlers.filter(h => h.name.split('.')[0] === type).forEach(h => h.fn({ type }, data));
+  return jQuery;
 }
 function fakeCrowdin() {
   const calls = [];
@@ -34,12 +44,31 @@ test('listParams gives the plain fields of the list the user sees', async () => 
   assert.deepEqual(await setup(fakeCrowdin()).bridge.call('listParams'), { project_id: '489635', file_id: '15922', filter: 0, query: 'Jorn', custom_filter: '{}' });
 });
 
-test('the bridge calls only its three methods, with numbers only', async () => {
+test('the bridge calls only its five methods, with numbers only', async () => {
   const crowdin = fakeCrowdin(), { bridge } = setup(crowdin);
   for (const [method, arg] of [['delete_all'], ['constructor'], ['__proto__'], ['openFile', '15920;x'], ['openFile'], ['goPage', 0], ['goPage', 1.5], ['goPage', '../2']]) {
     await assert.rejects(bridge.call(method, arg), `${method} ${arg}`);
   }
   assert.deepEqual(crowdin.calls, []);
+});
+
+test('a save is passed on once, with the string\'s ID', async () => {
+  const { doc, jQuery, bridge } = setup(fakeCrowdin()), details = [];
+  doc.addEventListener('com-motd-pl:saved', e => details.push(e.detail));
+  jQuery.trigger('update_translation', { translation_id: 567136 });
+  assert.deepEqual(details, []); // nobody has asked yet
+  await bridge.call('watchSaves');
+  await bridge.call('watchSaves');
+  jQuery.trigger('update_translation', { success: true, translation_id: 567136, suggestion: { text: 'Ahoj.' } });
+  assert.deepEqual(details, ['"567136"']);
+  for (const other of [undefined, null, {}, { translation_id: 'x' }]) jQuery.trigger('update_translation', other);
+  assert.equal(details.length, 1);
+});
+
+test('movesOn is false when the setting is missing', async () => {
+  const movesOn = settings => setup({ user: { settings } }).bridge.call('movesOn');
+  assert.deepEqual([await movesOn({ editor_auto_move_next_string: true }), await movesOn({ editor_auto_move_next_string: false }), await movesOn({}), await movesOn(undefined)], [true, false, false, false]);
+  assert.equal(await setup({}).bridge.call('movesOn'), false);
 });
 
 test('a function that Crowdin no longer has, or that throws, is an error', async () => {

@@ -14,8 +14,10 @@ function rowOf(doc, { id, key = `KEY_${id}`, en = `en ${id}`, cs = `cs ${id}` })
   const source = make(doc, 'div', 'source-string-container', '', make(doc, 'span', 'source-string', '', en));
   const area = make(doc, 'textarea', 'side-by-side-textarea', `area-${id}_-1`);
   area.value = cs;
+  const tick = make(doc, 'input');
+  tick.setAttribute('type', 'checkbox');
   return make(doc, 'li', 'proofread-string-wrapper side-by-side side-by-side--bilingual', '',
-    make(doc, 'div', 'phrase-left', '', make(doc, 'div', '', `phrase_${id}`, make(doc, 'div', 'flex flex-column', '', source, make(doc, 'div', 'source-string-key', '', key)))),
+    make(doc, 'div', 'phrase-left', '', make(doc, 'label', 'checkbox', '', tick), make(doc, 'div', '', `phrase_${id}`, make(doc, 'div', 'flex flex-column', '', source, make(doc, 'div', 'source-string-key', '', key)))),
     make(doc, 'div', 'phrase-right proofread-string-translations', '', make(doc, 'div', 'proofread-string-translation', `suggestion_${id}_9_-1`, area)));
 }
 

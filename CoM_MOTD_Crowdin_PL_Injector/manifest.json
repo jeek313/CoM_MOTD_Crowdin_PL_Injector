@@ -35,6 +35,8 @@
         "src/playback.js",
         "src/crowdinPage.js",
         "src/lineJump.js",
+        "src/crowdinBox.js",
+        "src/lineEditor.js",
         "src/termMarks.js",
         "src/playerUi.js",
         "src/sideBySideUi.js",

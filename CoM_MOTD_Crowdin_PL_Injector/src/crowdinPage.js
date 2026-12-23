@@ -15,6 +15,8 @@
       sourceText: '#translation_container .editor-current-translation-source > .editor-source-container',
       sourcePhrase: '#source_phrase_container',
       anchor: '#translation_container',
+      box: '#translation',
+      save: '#suggest_translation',
     },
     sideBySide: {
       marker: '#texts_list .proofread-string-wrapper',
@@ -30,6 +32,8 @@
       translation: '.phrase-right',
       scroller: '#phrases .proofread-phrases-inner-wysiwyg',
       heading: '.proofread-phrases-title',
+      tick: '.phrase-left label.checkbox input[type="checkbox"]',
+      save: '#suggestion-actions-panel-root .suggest_translation', // saves every ticked string
     },
     otherLanguages: {
       toggler: '#all-languages-toggler',
@@ -193,6 +197,28 @@
     return true;
   }
 
+  // ---- Crowdin's own text box ----
+
+  /** The box with the translation of a string, or null if another string is selected. @returns {HTMLTextAreaElement|null} */
+  function translationBox(doc, id) {
+    const open = readCurrentString(doc);
+    if (!open || !open.stringId || open.stringId !== id) return null;
+    return open.view === 'comfortable' ? doc.querySelector(SELECTORS.comfortable.box) : doc.getElementById(`area-${id}_-1`);
+  }
+
+  /** Crowdin's Save button of the current view, or null. */
+  function saveButton(doc) {
+    const view = detectView(doc);
+    return view ? doc.querySelector(view === 'comfortable' ? SELECTORS.comfortable.save : SELECTORS.sideBySide.save) : null;
+  }
+
+  /** The strings ticked in Side-by-Side; none in the normal view. */
+  function tickedIds(doc) {
+    if (detectView(doc) !== 'side-by-side') return [];
+    const sel = SELECTORS.sideBySide;
+    return Array.from(doc.querySelectorAll(sel.rows)).filter(row => (row.querySelector(sel.tick) || {}).checked).map(row => phraseId(row.querySelector(sel.phrase)));
+  }
+
   /** The first string in the list; it changes when another file or page has loaded. */
   function firstRowId(doc) {
     return phraseId(doc.querySelector(SELECTORS.sideBySide.phrase));
@@ -251,7 +277,7 @@
 
   const api = {
     SELECTORS, TERM_MARK, detectView, readCurrentString, findAnchor, sourceElement, readSourceTerms, termsIn, readRows, readListFrame,
-    parseLanguageItem, pickPolish, readPolishFromDom, pressRow, firstRowId, openFileId, searchById, showStrings, stringUrl, findRightPanel, observeEditor,
+    parseLanguageItem, pickPolish, readPolishFromDom, pressRow, firstRowId, openFileId, searchById, showStrings, translationBox, saveButton, tickedIds, stringUrl, findRightPanel, observeEditor,
   };
   NS.crowdinPage = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

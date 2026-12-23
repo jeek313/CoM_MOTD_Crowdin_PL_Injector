@@ -3,7 +3,7 @@
   'use strict';
   const NS = root.CoMPL;
   const { util, gameFolder, voiceIndex, audio, crowdinRequests, polishText, playback, crowdinPage, playerUi, messages, speakers, scriptFile, dialogueIndex, triggerNotes,
-    crowdinStrings, characterNames, lineJump, dialogueUi, dialogue, sideBySideUi, sideBySide } = NS;
+    crowdinStrings, characterNames, lineJump, crowdinBox, dialogueUi, dialogue, sideBySideUi, sideBySide } = NS;
   const doc = root.document;
   const LOG = '[CoM_MOTD_Crowdin_PL_Injector]';
   const LAST_VOICE_KEY = 'CoM_MOTD_PL.lastVoice';
@@ -68,14 +68,15 @@
   function createSection() {
     try {
       const strings = crowdinStrings.create({ fetchFn, cookieFn, polish });
-      const wait = ms => new Promise(done => root.setTimeout(done, ms));
+      const wait = ms => new Promise(done => root.setTimeout(done, ms)), bridge = lineJump.createBridge(doc);
       const isOwn = target => target === ui.host || section.ui.owns(target);
       return dialogue.create({
         createUi: handlers => dialogueUi.create(doc, handlers),
-        createJump: onFail => lineJump.create({ doc, page: crowdinPage, bridge: lineJump.createBridge(doc), strings, wait, onFail, isOwn }).jump,
+        createJump: onFail => lineJump.create({ doc, page: crowdinPage, bridge, strings, wait, onFail, isOwn }).jump,
         strings,
         names,
         engine: playback.createPlaybackEngine(),
+        box: crowdinBox.create({ doc, page: crowdinPage, bridge }),
         hasRecording: key => !!index && index.resolve(key).length > 0,
         loadAudio,
         onPlay: () => { engine.pause(); if (rowPlayer) rowPlayer.pause(); },
