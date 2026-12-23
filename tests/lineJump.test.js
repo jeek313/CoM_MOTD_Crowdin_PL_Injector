@@ -9,9 +9,9 @@ const string = (id, fileId = '1') => ({ id, key: `K${id}`, fileId, en: '', cs: '
  * A pretend editor. `files` holds each file's pages of string IDs. Opening a file or page takes some steps of `wait`:
  * the address changes at once, the list later, as in Crowdin.
  */
-function setup({ files = { 1: [['10', '11'], ['12']], 2: [['20'], ['21']] }, open = '1', page = 1, steps = 3, broken = [], canSearch = true, perFile = {} } = {}) {
+function setup({ files = { 1: [['10', '11'], ['12']], 2: [['20'], ['21']] }, open = '1', page = 1, steps = 3, broken = [], canSearch = true, perFile = {}, left = null, onStrings = () => {} } = {}) {
   const log = [], failed = [];
-  const at = { file: open, list: files[open][page - 1] };
+  const at = { file: open, list: files[open][page - 1], left }; // left: the open tab of the left panel, 'files' or 'strings', if it has tabs
   let later = [];
   const after = fn => { later.push({ in: steps, fn }); };
   const wait = async () => { for (const l of later) l.in--; const due = later.filter(l => l.in <= 0); later = later.filter(l => l.in > 0); due.forEach(l => l.fn()); };
@@ -19,7 +19,13 @@ function setup({ files = { 1: [['10', '11'], ['12']], 2: [['20'], ['21']] }, ope
     pressRow: (doc, id) => { if (!at.list.includes(id)) return false; log.push(`press ${id}`); return true; },
     openFileId: () => (at.file === 'all' ? null : at.file),
     firstRowId: () => at.list[0] || null,
-    searchById: (doc, id) => { log.push(`search ${id}`); if (!canSearch) return false; after(() => { at.list = (files[at.file] || []).flat().includes(id) ? [id] : []; }); return true; },
+    showStrings: () => {
+      if (at.left === null) return null;
+      log.push('show strings');
+      after(() => { at.left = 'strings'; onStrings(); });
+      return () => { log.push('show files'); at.left = 'files'; };
+    },
+    searchById: (doc, id) => { if (at.left === 'files') return false; log.push(`search ${id}`); if (!canSearch) return false; after(() => { at.list = (files[at.file] || []).flat().includes(id) ? [id] : []; }); return true; },
     stringUrl: s => `https://crowdin.com/${s.fileId}#${s.id}`,
   };
   const bridge = {
@@ -101,6 +107,37 @@ test('not on eight pages, or a bridge failure: the String ID search', async () =
     assert.deepEqual(log.slice(-2), ['search 12', 'press 12']);
     assert.deepEqual(failed, []);
   }
+});
+
+const hidden = { 1: [['10', '11'], []], 2: [[]] }; // by the user's filter or search
+
+test('"Files" is open in the left panel, without the search: the strings show while it is needed', async () => {
+  for (const [id, fileId] of [['12', '1'], ['21', '2']]) {
+    const { jump, log, at, failed } = setup({ left: 'files', perFile: hidden, files: { 1: [['10', '11'], ['12']], 2: [[], ['21']] } });
+    assert.equal(await jump(string(id, fileId)), 'search');
+    assert.deepEqual(log.slice(-4), ['show strings', `search ${id}`, `press ${id}`, 'show files']);
+    assert.deepEqual([at.left, failed], ['files', []]);
+  }
+});
+
+test('"Files" is open and a row is in the list: the left panel stays as it is', async () => {
+  const { jump, log } = setup({ left: 'files' });
+  assert.equal(await jump(string('11')), 'row');
+  assert.equal(await jump(string('12')), 'page');
+  assert.ok(!log.some(l => /show/.test(l)));
+});
+
+test('"Files" is open and the search finds nothing: "Files" is open again', async () => {
+  const { jump, at, failed } = setup({ left: 'files' });
+  assert.equal(await jump(string('99')), 'failed');
+  assert.deepEqual([at.left, failed.length], ['files', 1]);
+});
+
+test('the user does something in Crowdin while the strings show: the left panel is left alone', async () => {
+  const { jump, log, input } = setup({ left: 'files', perFile: hidden, onStrings: () => input('mousedown') });
+  assert.equal(await jump(string('12')), 'cancelled');
+  await new Promise(r => setImmediate(r)); // the rest of the cancelled jump
+  assert.deepEqual(log.filter(l => /show|press/.test(l)), ['show strings']);
 });
 
 test('nothing worked: onFail gets the string\'s address', async () => {

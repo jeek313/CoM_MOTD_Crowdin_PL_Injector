@@ -28,7 +28,8 @@
     otherLanguages: {
       toggler: '#all-languages-toggler',
     },
-    searchBar: '#editor_search_bar',
+    searchBar: '#editor_search_bar', // in the normal view only while the left panel shows "Strings"
+    leftPanel: { openTab: '.view-mode-switcher li.active a', closedTab: '.view-mode-switcher li:not(.active) a' }, // "Files" and "Strings"
     rightPanel: { tabs: '#right-panel-tab-list', panes: '#right_panel .tab-content' },
   };
 
@@ -184,6 +185,17 @@
     return true;
   }
 
+  /** Shows the strings instead of the files in the left panel. @returns {(() => void)|null} goes back; null if there are no tabs */
+  function showStrings(doc) {
+    const { openTab, closedTab } = SELECTORS.leftPanel;
+    const files = doc.querySelector(openTab), strings = doc.querySelector(closedTab);
+    if (!files || !strings) return null;
+    const { MouseEvent } = doc.defaultView;
+    const press = tab => tab.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    press(strings);
+    return () => press(files);
+  }
+
   /** Crowdin's right panel: the list of its tabs (icons) and the box with their panes, or null. */
   function findRightPanel(doc) {
     const tabs = doc.querySelector(SELECTORS.rightPanel.tabs), panes = doc.querySelector(SELECTORS.rightPanel.panes);
@@ -207,7 +219,7 @@
 
   const api = {
     SELECTORS, TERM_MARK, detectView, readCurrentString, findAnchor, sourceElement, readSourceTerms,
-    parseLanguageItem, pickPolish, readPolishFromDom, pressRow, firstRowId, openFileId, searchById, stringUrl, findRightPanel, observeEditor,
+    parseLanguageItem, pickPolish, readPolishFromDom, pressRow, firstRowId, openFileId, searchById, showStrings, stringUrl, findRightPanel, observeEditor,
   };
   NS.crowdinPage = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

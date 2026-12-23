@@ -262,7 +262,7 @@ Otherwise the choice stays unlinked. Only rule 5 depends on Crowdin's Czech text
 
 1. If the string's file is open and the row is in the list, press it: `mousedown` on `#phrase_<id>` in the normal view; `mousedown`, `mouseup` and `click` on the row's translation cell in Side-by-Side.
 2. Otherwise open the string's file if it's another one, or if the user is in "All Strings" (`crowdin.plugins.open_file.changeFile`). Find the list page by requesting Crowdin's list with the user's current filter and order, at most eight pages. Go there (`crowdin.phrases.go_page`) and press the row.
-3. If it isn't found, or step 2 fails, use Crowdin's String ID search in that file. The user's filter returns when they clear the search.
+3. If it isn't found, or step 2 fails, use Crowdin's String ID search in that file. The user's filter returns when they clear the search. In the normal view the search box exists only while the left panel shows "Strings". If "Files" is open, the strings are shown for the moment it takes, then "Files" again.
 4. If that fails too, show "Couldn't open this line" with a normal link to the string.
 
 Opening a file takes Crowdin about two seconds, a list page up to three. The clicked row is marked meanwhile, and the section ignores the strings Crowdin selects on the way. A newer click cancels an older one, and so does any click or key press in Crowdin itself, so a slow jump never pulls the user away from what they're doing. The extension never touches the translation box. Unsaved text is left to Crowdin, exactly as when the user clicks another string or file.

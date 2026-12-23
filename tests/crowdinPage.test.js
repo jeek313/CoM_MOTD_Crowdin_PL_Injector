@@ -144,6 +144,15 @@ test('searchById: fills Crowdin\'s search and presses Enter in it', () => {
   assert.equal(page.searchById(pageWith({}), '7'), false);
 });
 
+test('showStrings: opens the closed tab of the left panel, and goes back to the one that was open', () => {
+  const log = [], tabs = page.SELECTORS.leftPanel;
+  const back = page.showStrings(pageWith({ [tabs.openTab]: pressable('files', log), [tabs.closedTab]: pressable('strings', log) }));
+  assert.deepEqual(log, ['strings click']);
+  back();
+  assert.deepEqual(log, ['strings click', 'files click']);
+  assert.equal(page.showStrings(pageWith({})), null); // Side-by-Side has no tabs
+});
+
 test('stringUrl: a normal link to a string', () => {
   assert.equal(page.stringUrl({ id: '561600', fileId: '15922' }), 'https://crowdin.com/editor/the-chronicles-of-myrtana/15922/en-cs#561600');
 });

@@ -59,12 +59,12 @@
      */
     async function jump(string) {
       const token = guard.next();
-      let stopWatching = null;
-      const cancelled = new Promise(resolve => { stopWatching = watchInput(() => { guard.next(); resolve('cancelled'); }); });
-      try { return await Promise.race([select(string, token), cancelled]); } finally { stopWatching(); }
+      let stopWatching = null, isCancelled = false;
+      const cancelled = new Promise(resolve => { stopWatching = watchInput(() => { isCancelled = true; guard.next(); resolve('cancelled'); }); });
+      try { return await Promise.race([select(string, token, () => isCancelled), cancelled]); } finally { stopWatching(); }
     }
 
-    async function select(string, token) {
+    async function select(string, token, isCancelled) {
       const check = () => { if (!guard.isCurrent(token)) throw SUPERSEDED; };
       const press = () => page.pressRow(doc, string.id);
       const isOpen = () => page.openFileId(doc) === string.fileId;
@@ -114,7 +114,12 @@
 
       async function throughSearch() {
         if (page.openFileId(doc) !== null && !isOpen()) return false; // it only finds strings of the open file
-        return page.searchById(doc, string.id) && until(press);
+        const search = () => page.searchById(doc, string.id);
+        if (search()) return until(press);
+        // The left panel shows the files. The search is with the strings: show them until it's done.
+        const goBack = page.showStrings(doc);
+        if (!goBack) return false;
+        try { return await until(search) && await until(press); } finally { if (!isCancelled()) goBack(); }
       }
 
       try {
