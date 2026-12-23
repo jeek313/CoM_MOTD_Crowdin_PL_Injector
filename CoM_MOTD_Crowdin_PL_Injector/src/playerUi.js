@@ -240,17 +240,6 @@
     let terms = [];
     let look = null; // the English text's font and colour, copied onto the Polish text
 
-    /** A copy of one of Crowdin's term marks around the matching Polish word(s). */
-    function termCopy(segment) {
-      const span = doc.createElement('span');
-      for (const [name, value] of segment.term.attrs) {
-        try { span.setAttribute(name, value); } catch (_) { /* skip a name the DOM won't take */ }
-      }
-      span.setAttribute('data-com-motd-copy', '');
-      span.textContent = segment.text;
-      return span;
-    }
-
     function applyLook(ok) {
       const s = plPage.style;
       for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing']) s[k] = (look && look[k]) || '';
@@ -267,8 +256,7 @@
         plPage.textContent = polish.state === 'loading' ? 'Loading Polish text…' : messages.POLISH_UNAVAILABLE;
         return;
       }
-      plPage.replaceChildren(...termMarks.segments(polish.text, terms)
-        .map(s => (s.term ? termCopy(s) : doc.createTextNode(s.text))));
+      plPage.replaceChildren(...termMarks.nodes(doc, polish.text, terms));
     }
 
     /** Status text with its **bold** and `code` marks. */

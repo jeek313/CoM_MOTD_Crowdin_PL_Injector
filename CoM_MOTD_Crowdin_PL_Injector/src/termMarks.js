@@ -63,7 +63,21 @@
     return out;
   }
 
-  const api = { findMarks, segments };
+  /** The text for the page, literally, with copies of Crowdin's marks around the terms. */
+  function nodes(doc, text, terms) {
+    return segments(text, terms).map(({ text: piece, term }) => {
+      if (!term) return doc.createTextNode(piece);
+      const mark = doc.createElement('span');
+      for (const [name, value] of term.attrs) {
+        try { mark.setAttribute(name, value); } catch (_) { /* skip a name the DOM won't take */ }
+      }
+      mark.setAttribute('data-com-motd-copy', '');
+      mark.textContent = piece;
+      return mark;
+    });
+  }
+
+  const api = { findMarks, segments, nodes };
   NS.termMarks = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);

@@ -29,6 +29,7 @@ class Element {
   get children() { return this.childNodes.filter(n => n instanceof Element); }
   get firstChild() { return this.childNodes[0] || null; }
   get parentElement() { return this.parentNode instanceof Element ? this.parentNode : null; }
+  get nextElementSibling() { const all = this.parentNode ? this.parentNode.children : []; return all[all.indexOf(this) + 1] || null; }
   get isConnected() { let n = this; while (n.parentNode || n.host) n = n.parentNode || n.host; return n === this.ownerDocument.documentElement; }
   insertBefore(node, before) {
     node.remove();
@@ -46,15 +47,16 @@ class Element {
   set textContent(v) { this.replaceChildren(); if (v !== '') this.append(this.ownerDocument.createTextNode(String(v))); }
   attachShadow() { this.shadowRoot = new Element(this.ownerDocument, '#shadow'); this.shadowRoot.host = this; return this.shadowRoot; }
 
-  /** `selector`: parts of #id, .class, tag and [attribute="value"], with spaces and commas. */
+  /** `selector`: parts of #id, .class, tag, [attribute], [attribute="value"], [attribute^="start"] and :not(…), with spaces and commas. */
   matches(selector) {
     return selector.split(',').some(one => {
       const parts = one.trim().match(/(\[[^\]]*\]|[^\s[])+/g), own = parts.pop();
-      const fits = (el, part) => part.match(/[#.]?[\w-]+|\[[^\]]+\]/g).every(p => {
+      const fits = (el, part) => part.match(/:not\([^)]+\)|\*|[#.]?[\w-]+|\[[^\]]+\]/g).every(p => {
+        if (p[0] === ':') return !fits(el, p.slice(5, -1));
         if (p[0] === '#') return el.id === p.slice(1);
         if (p[0] === '.') return el.classList.contains(p.slice(1));
-        if (p[0] === '[') { const [, name, , value] = /^\[([\w-]+)(="([^"]*)")?\]$/.exec(p); return value === undefined ? el.hasAttribute(name) : el.getAttribute(name) === value; }
-        return el.tagName === p.toUpperCase();
+        if (p[0] === '[') { const [, name, , isStart, value] = /^\[([\w-]+)((\^?)="([^"]*)")?\]$/.exec(p); return value === undefined ? el.hasAttribute(name) : isStart ? (el.getAttribute(name) || '').startsWith(value) : el.getAttribute(name) === value; }
+        return p === '*' || el.tagName === p.toUpperCase();
       });
       if (!fits(this, own)) return false;
       let el = this.parentElement;
@@ -103,7 +105,7 @@ function fakeDom() {
     disconnect() { this.targets.clear(); }
   }
   const stored = new Map();
-  const timers = [];
+  let timers = [], timerCount = 0;
   const doc = {
     createElement: tag => new Element(doc, tag),
     createElementNS: (ns, tag) => new Element(doc, tag),
@@ -114,20 +116,24 @@ function fakeDom() {
     addEventListener: (...args) => doc.documentElement.addEventListener(...args),
     removeEventListener: (...args) => doc.documentElement.removeEventListener(...args),
     defaultView: {
-      ResizeObserver, IntersectionObserver, setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout: () => {},
+      ResizeObserver, IntersectionObserver, setTimeout: (fn, ms = 0) => { timers.push({ id: ++timerCount, fn, ms }); return timerCount; }, clearTimeout: id => { timers = timers.filter(t => t.id !== id); },
       localStorage: { getItem: k => (stored.has(k) ? stored.get(k) : null), setItem: (k, v) => stored.set(k, String(v)), removeItem: k => stored.delete(k) },
     },
   };
   doc.documentElement = new Element(doc, 'html');
   doc.body = new Element(doc, 'body');
-  doc.documentElement.append(doc.body);
+  doc.head = new Element(doc, 'head');
+  doc.documentElement.append(doc.head, doc.body);
   // For tests only:
   doc.heightOf = () => null;
   doc.isPositioned = () => true; // whether an element is what its children's offsetTop counts from
   doc.resized = () => observers.resize.forEach(o => o.fn([], o));
   /** Scrolls elements into view, as far as an IntersectionObserver is concerned. */
   doc.appear = test => { for (const o of observers.intersection) { const seen = [...o.targets].filter(test); if (seen.length) o.fn(seen.map(target => ({ target, isIntersecting: true })), o); } };
-  doc.runTimers = () => { while (timers.length) timers.shift()(); };
+  /** Scrolls elements out of view. */
+  doc.disappear = test => { for (const o of observers.intersection) { const gone = [...o.targets].filter(test); if (gone.length) o.fn(gone.map(target => ({ target, isIntersecting: false })), o); } };
+  doc.runTimers = () => { while (timers.length) timers.shift().fn(); };
+  doc.waits = () => timers.map(t => t.ms);
   return doc;
 }
 

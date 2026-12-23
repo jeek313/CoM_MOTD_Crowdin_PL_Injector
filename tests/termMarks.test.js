@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { findMarks, segments } = require('../CoM_MOTD_Crowdin_PL_Injector/src/termMarks.js');
+const { findMarks, segments, nodes } = require('../CoM_MOTD_Crowdin_PL_Injector/src/termMarks.js');
 
 const term = (text, uid = text) => ({ text, uid, attrs: [['class', 'term_item'], ['data-term-uid', uid]] });
 const marked = (text, terms) => findMarks(text, terms).map(m => text.slice(m.start, m.end));
@@ -59,4 +59,13 @@ test('segments cover the whole text, marked parts carry their term', () => {
   ]);
   assert.deepEqual(segments('Bez nazw.', [t]), [{ text: 'Bez nazw.', term: null }]);
   assert.deepEqual(segments('Bez nazw.', []), [{ text: 'Bez nazw.', term: null }]);
+});
+
+test('nodes: plain text, and copies of Crowdin\'s marks that are known as copies', () => {
+  const { fakeDom } = require('./helpers/fakeDom.js');
+  const doc = fakeDom(), box = doc.createElement('div');
+  box.append(...nodes(doc, '<b>Albyn</b>', [{ text: 'Albyn', uid: '7', attrs: [['class', 'term_item'], ['data-term-uid', '7'], ['0bad name', 'x']] }]));
+  assert.equal(box.textContent, '<b>Albyn</b>');
+  const [mark, ...more] = box.children;
+  assert.deepEqual([more.length, mark.textContent, mark.className, mark.dataset.termUid, mark.hasAttribute('data-com-motd-copy')], [0, 'Albyn', 'term_item', '7', true]);
 });

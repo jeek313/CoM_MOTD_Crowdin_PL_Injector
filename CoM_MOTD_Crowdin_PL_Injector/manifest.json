@@ -36,6 +36,7 @@
         "src/lineJump.js",
         "src/termMarks.js",
         "src/playerUi.js",
+        "src/sideBySideUi.js",
         "src/dialogueUi.js",
         "src/dialogue.js",
         "src/main.js"

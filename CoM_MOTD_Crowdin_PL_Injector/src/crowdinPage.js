@@ -24,6 +24,12 @@
       key: '.source-string-key',
       phrase: '[id^="phrase_"]',
       sourceText: '.source-string-container',
+      // Two languages next to each other; the Multilingual views have other rows.
+      rows: '#texts_list .proofread-string-wrapper.side-by-side--bilingual',
+      source: '.phrase-left', // in a row and in the headings
+      translation: '.phrase-right',
+      scroller: '#phrases .proofread-phrases-inner-wysiwyg',
+      heading: '.proofread-phrases-title',
     },
     otherLanguages: {
       toggler: '#all-languages-toggler',
@@ -67,7 +73,7 @@
       return {
         view,
         key: text(row.querySelector(sel.key)),
-        stringId: phrase ? phrase.id.replace(/^phrase_/, '') || null : null,
+        stringId: phraseId(phrase),
       };
     }
     return null;
@@ -106,9 +112,36 @@
     return null;
   }
 
-  /** The glossary terms Crowdin marked in the current English source: [{text, uid, attrs: [[name, value]…]}]. */
-  function readSourceTerms(doc) {
-    const src = sourceElement(doc, detectView(doc));
+  const phraseId = phrase => (phrase ? phrase.id.replace(/^phrase_/, '') || null : null);
+
+  /**
+   * The rows of the Side-by-Side list, or null in another view, or if Crowdin's rows aren't what we expect.
+   * @returns {{node: Element, id: string, key: string|null, source: Element, translation: Element, sourceText: Element}[]|null}
+   */
+  function readRows(doc) {
+    if (detectView(doc) !== 'side-by-side') return null;
+    const sel = SELECTORS.sideBySide;
+    const rows = Array.from(doc.querySelectorAll(sel.rows), node => ({
+      node, id: phraseId(node.querySelector(sel.phrase)), key: text(node.querySelector(sel.key)),
+      source: node.querySelector(sel.source), translation: node.querySelector(sel.translation), sourceText: node.querySelector(sel.sourceText),
+    }));
+    return rows.length && rows.every(r => r.id && r.source && r.translation && r.sourceText) ? rows : null;
+  }
+
+  /** The part of the Side-by-Side list that scrolls, and its column headings (null if they aren't all there). */
+  function readListFrame(doc) {
+    const sel = SELECTORS.sideBySide, scroller = doc.querySelector(sel.scroller);
+    if (!scroller) return null;
+    const heading = scroller.querySelector(sel.heading);
+    const source = heading && heading.querySelector(sel.source), translation = heading && heading.querySelector(sel.translation);
+    return source && translation ? { scroller, heading, source, translation } : { scroller, heading: null, source: null, translation: null };
+  }
+
+  /** The glossary terms Crowdin marked in the current English source. */
+  const readSourceTerms = doc => termsIn(sourceElement(doc, detectView(doc)));
+
+  /** The glossary terms Crowdin marked in an English text: [{text, uid, attrs: [[name, value]…]}]. */
+  function termsIn(src) {
     if (!src) return [];
     const terms = [];
     for (const mark of Array.from(src.querySelectorAll(TERM_MARK))) {
@@ -162,8 +195,7 @@
 
   /** The first string in the list; it changes when another file or page has loaded. */
   function firstRowId(doc) {
-    const phrase = doc.querySelector(SELECTORS.sideBySide.phrase);
-    return phrase ? phrase.id.replace(/^phrase_/, '') : null;
+    return phraseId(doc.querySelector(SELECTORS.sideBySide.phrase));
   }
 
   /** The open file, or null in "All Strings". */
@@ -218,7 +250,7 @@
   }
 
   const api = {
-    SELECTORS, TERM_MARK, detectView, readCurrentString, findAnchor, sourceElement, readSourceTerms,
+    SELECTORS, TERM_MARK, detectView, readCurrentString, findAnchor, sourceElement, readSourceTerms, termsIn, readRows, readListFrame,
     parseLanguageItem, pickPolish, readPolishFromDom, pressRow, firstRowId, openFileId, searchById, showStrings, stringUrl, findRightPanel, observeEditor,
   };
   NS.crowdinPage = api;

@@ -3,6 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const page = require('../CoM_MOTD_Crowdin_PL_Injector/src/crowdinPage.js');
+const { fakeDom } = require('./helpers/fakeDom.js');
+const { sideBySideList } = require('./helpers/fakeRows.js');
 
 test('parseLanguageItem splits text from the trailing language name', () => {
   assert.deepEqual(page.parseLanguageItem('Zgadza się, o co chodzi?\nPolish'), { text: 'Zgadza się, o co chodzi?', language: 'Polish' });
@@ -160,4 +162,49 @@ test('stringUrl: a normal link to a string', () => {
 test('firstRowId: the first string of the list', () => {
   assert.equal(page.firstRowId(pageWith({ [S.phrase]: { id: 'phrase_12' } })), '12');
   assert.equal(page.firstRowId(pageWith({})), null);
+});
+
+test('readRows: every row of the Side-by-Side list with its parts', () => {
+  const doc = fakeDom(), { row } = sideBySideList(doc, [{ id: '11', key: ' DIA_KURT_01_01 ' }, '12']);
+  const rows = page.readRows(doc);
+  assert.deepEqual(rows.map(r => [r.id, r.key]), [['11', 'DIA_KURT_01_01'], ['12', 'KEY_12']]);
+  const [first] = rows;
+  assert.equal(first.node, row('11'));
+  assert.deepEqual([first.source.className, first.translation.classList.contains('phrase-right'), first.sourceText.textContent], ['phrase-left', true, 'en 11']);
+});
+
+test('readRows: null in the normal and Multilingual views, and when a row lacks one of its parts', () => {
+  const doc = fakeDom();
+  assert.equal(page.readRows(doc), null);
+  const { row, list, show } = sideBySideList(doc, ['11', '12']);
+  row('12').querySelector('.phrase-right').remove();
+  assert.equal(page.readRows(doc), null);
+  show(['11']);
+  list.children[0].classList.remove('side-by-side--bilingual');
+  assert.equal(page.readRows(doc), null);
+  show(['11']);
+  assert.equal(page.readRows(doc).length, 1);
+  const normal = doc.createElement('div');
+  normal.id = 'translation_container';
+  doc.body.append(normal);
+  assert.equal(page.readRows(doc), null);
+});
+
+test('readListFrame: what scrolls, and the headings if they are there', () => {
+  const doc = fakeDom(), { scroller, title } = sideBySideList(doc, ['11']);
+  assert.deepEqual(page.readListFrame(doc), { scroller, heading: title, source: title.children[0], translation: title.children[1] });
+  title.children[1].remove();
+  assert.deepEqual(page.readListFrame(doc), { scroller, heading: null, source: null, translation: null });
+  scroller.remove();
+  assert.equal(page.readListFrame(doc), null);
+});
+
+test('termsIn: the glossary terms marked in an element', () => {
+  const doc = fakeDom(), mark = doc.createElement('span'), copy = doc.createElement('span'), box = doc.createElement('div');
+  mark.className = copy.className = 'term_item';
+  for (const el of [mark, copy]) { el.setAttribute('data-term-uid', '7'); el.append('Kurt'); }
+  copy.setAttribute('data-com-motd-copy', '');
+  box.append('Ask ', mark, copy);
+  assert.deepEqual(page.termsIn(box).map(t => [t.text, t.uid]), [['Kurt', '7']]);
+  assert.deepEqual(page.termsIn(null), []);
 });
