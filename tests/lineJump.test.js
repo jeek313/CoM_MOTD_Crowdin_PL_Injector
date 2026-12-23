@@ -1,0 +1,127 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const lineJump = require('../CoM_MOTD_Crowdin_PL_Injector/src/lineJump.js');
+
+const string = (id, fileId = '1') => ({ id, key: `K${id}`, fileId, en: '', cs: '', status: 'approved' });
+
+/**
+ * A pretend editor. `files` holds each file's pages of string IDs. Opening a file or page takes some steps of `wait`:
+ * the address changes at once, the list later, as in Crowdin.
+ */
+function setup({ files = { 1: [['10', '11'], ['12']], 2: [['20'], ['21']] }, open = '1', page = 1, steps = 3, broken = [], canSearch = true, perFile = {} } = {}) {
+  const log = [], failed = [];
+  const at = { file: open, list: files[open][page - 1] };
+  let later = [];
+  const after = fn => { later.push({ in: steps, fn }); };
+  const wait = async () => { for (const l of later) l.in--; const due = later.filter(l => l.in <= 0); later = later.filter(l => l.in > 0); due.forEach(l => l.fn()); };
+  const crowdinPage = {
+    pressRow: (doc, id) => { if (!at.list.includes(id)) return false; log.push(`press ${id}`); return true; },
+    openFileId: () => (at.file === 'all' ? null : at.file),
+    firstRowId: () => at.list[0] || null,
+    searchById: (doc, id) => { log.push(`search ${id}`); if (!canSearch) return false; after(() => { at.list = (files[at.file] || []).flat().includes(id) ? [id] : []; }); return true; },
+    stringUrl: s => `https://crowdin.com/${s.fileId}#${s.id}`,
+  };
+  const bridge = {
+    call: async (method, arg) => {
+      log.push(arg === undefined ? method : `${method} ${arg}`);
+      if (broken.includes(method)) throw new Error('gone');
+      if (method === 'openFile') { at.file = arg; after(() => { at.list = files[arg][0]; }); }
+      if (method === 'goPage') { const { file } = at; after(() => { at.list = files[file][arg - 1] || []; }); }
+      return method === 'listParams' ? { file_id: at.file, filter: 3, query: 'x' } : null;
+    },
+  };
+  const strings = { listPage: async (params, n) => { log.push(`list ${params.file_id} ${n} ${params.filter}${params.query}`); return (perFile[params.file_id] || files[params.file_id])[n - 1]?.map(id => string(id)) || []; } };
+  const { jump } = lineJump.create({ doc: {}, page: crowdinPage, bridge, strings, wait, onFail: s => failed.push(s) });
+  return { jump, log, failed, at };
+}
+const pressed = log => log.filter(l => /^press/.test(l));
+
+test('a row in the list is pressed at once, without the bridge', async () => {
+  const { jump, log } = setup();
+  assert.equal(await jump(string('11')), 'row');
+  assert.deepEqual(log, ['press 11']);
+});
+
+test('another page: find it, goPage, press', async () => {
+  const { jump, log } = setup();
+  assert.equal(await jump(string('12')), 'page');
+  assert.ok(!log.some(l => /openFile/.test(l)));
+  assert.deepEqual(log.slice(-2), ['goPage 2', 'press 12']);
+});
+
+test('another file: openFile, find the page, goPage, press', async () => {
+  const { jump, log } = setup();
+  assert.equal(await jump(string('21', '2')), 'page');
+  assert.deepEqual([log[0], ...log.slice(-2)], ['openFile 2', 'goPage 2', 'press 21']);
+  assert.ok(log.filter(l => /^list /.test(l)).every(l => l.startsWith('list 2 ')));
+});
+
+test('another file\'s first page needs no goPage', async () => {
+  const { jump, log } = setup();
+  assert.equal(await jump(string('20', '2')), 'page');
+  assert.ok(!log.some(l => /goPage/.test(l)));
+  assert.deepEqual(pressed(log), ['press 20']);
+});
+
+test('in "All Strings" the string\'s file is opened first', async () => {
+  const { jump, log } = setup({ open: 'all', files: { 1: [['10', '11'], ['12']], all: [['12000']] } });
+  assert.equal(await jump(string('12', '1')), 'page');
+  assert.equal(log[0], 'openFile 1');
+});
+
+const many = count => Array.from({ length: count }, (_, i) => [`${1000 + i}`]);
+
+test('the page is found with the user\'s own filter and order, at most eight pages', async () => {
+  const { jump, log } = setup({ files: { 1: many(12) } });
+  assert.equal(await jump(string('1007')), 'page');
+  assert.ok(log.includes('list 1 1 3x') && log.includes('goPage 8'));
+  const far = setup({ files: { 1: many(12) } });
+  assert.equal(await far.jump(string('1008')), 'search');
+  assert.equal(far.log.filter(l => /^list /.test(l)).length, 8);
+});
+
+test('the search for the page ends with the list', async () => {
+  const { jump, log } = setup({ perFile: { 1: [['10', '11'], []] } }); // hidden by the user's filter
+  assert.equal(await jump(string('12')), 'search');
+  assert.equal(log.filter(l => /^list /.test(l)).length, 4);
+});
+
+test('not on eight pages, or a bridge failure: the String ID search', async () => {
+  for (const broken of [['listParams'], ['goPage']]) {
+    const { jump, log, failed } = setup({ broken });
+    assert.equal(await jump(string('12')), 'search', broken[0]);
+    assert.deepEqual(log.slice(-2), ['search 12', 'press 12']);
+    assert.deepEqual(failed, []);
+  }
+});
+
+test('nothing worked: onFail gets the string\'s address', async () => {
+  const other = setup({ broken: ['openFile'] }); // the search only finds strings of the open file
+  assert.equal(await other.jump(string('21', '2')), 'failed');
+  assert.ok(!other.log.some(l => /search/.test(l)));
+  assert.deepEqual(other.failed, ['https://crowdin.com/2#21']);
+  const none = setup({ broken: ['listParams'], canSearch: false });
+  assert.equal(await none.jump(string('12')), 'failed');
+  assert.deepEqual(none.failed, ['https://crowdin.com/1#12']);
+  const gone = setup();
+  assert.equal(await gone.jump(string('99')), 'failed'); // the search finds nothing
+  assert.deepEqual(pressed(gone.log), []);
+});
+
+test('a newer jump cancels an older one at its next step', async () => {
+  const { jump, log, failed } = setup();
+  const first = jump(string('21', '2'));
+  const second = jump(string('11'));
+  assert.deepEqual(await Promise.all([first, second]), ['superseded', 'row']);
+  assert.deepEqual(pressed(log), ['press 11']);
+  assert.deepEqual(failed, []);
+});
+
+test('a jump that fails after a newer one started says nothing', async () => {
+  const { jump, failed } = setup({ broken: ['openFile'] });
+  const first = jump(string('21', '2'));
+  await jump(string('10'));
+  assert.equal(await first, 'superseded');
+  assert.deepEqual(failed, []);
+});

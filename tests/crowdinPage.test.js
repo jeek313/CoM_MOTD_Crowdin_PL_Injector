@@ -101,3 +101,54 @@ test('sourceElement: the English source of the current view', () => {
   assert.equal(page.sourceElement(fakeDoc({ [S.marker]: {}, [S.selectedCell]: cell })), rowSource);
   assert.equal(page.sourceElement(fakeDoc({})), null);
 });
+
+// Selecting a string: the events a mouse press or key press would send.
+function pressable(name, log, extra = {}) {
+  return { dispatchEvent: e => log.push(`${name} ${e.type}${e.key ? ` ${e.key} ${e.keyCode}` : ''}${e.bubbles ? '' : ' (does not bubble)'}`), closest: () => null, ...extra };
+}
+class FakeEvent { constructor(type, init) { Object.assign(this, { type }, init); } }
+const pageWith = (map, url = 'https://crowdin.com/editor/the-chronicles-of-myrtana/15922/en-cs') => ({
+  querySelector: s => map[s] || null, location: new URL(url), defaultView: { MouseEvent: FakeEvent, KeyboardEvent: FakeEvent, Event: FakeEvent },
+});
+
+test('normal view: mousedown on #phrase_<id>', () => {
+  const log = [];
+  assert.equal(page.pressRow(pageWith({ '#phrase_7': pressable('row', log) }), '7'), true);
+  assert.deepEqual(log, ['row mousedown']);
+});
+
+test('Side-by-Side: mousedown, mouseup, click on the row\'s translation cell', () => {
+  const log = [], cell = pressable('cell', log);
+  const row = { querySelector: s => (s === S.cell ? cell : null) };
+  assert.equal(page.pressRow(pageWith({ '#phrase_7': pressable('phrase', log, { closest: s => (s === S.row ? row : null) }) }), '7'), true);
+  assert.deepEqual(log, ['cell mousedown', 'cell mouseup', 'cell click']);
+});
+
+test('a string that is not in the list is not pressed', () => {
+  assert.equal(page.pressRow(pageWith({}), '7'), false);
+  assert.equal(page.pressRow(pageWith({}), '7"], x'), false);
+});
+
+test('openFileId: the file in the address, none in "All Strings"', () => {
+  const at = path => page.openFileId(pageWith({}, `https://crowdin.com${path}`));
+  assert.equal(at('/editor/the-chronicles-of-myrtana/15922/en-cs?view=side-by-side'), '15922');
+  assert.equal(at('/translate/the-chronicles-of-myrtana/15922/en-cs#5'), '15922');
+  assert.equal(at('/editor/the-chronicles-of-myrtana/all/en-cs'), null);
+});
+
+test('searchById: fills Crowdin\'s search and presses Enter in it', () => {
+  const log = [], bar = pressable('bar', log, { value: 'old' });
+  assert.equal(page.searchById(pageWith({ '#editor_search_bar': bar }), '7'), true);
+  assert.equal(bar.value, '7');
+  assert.deepEqual(log, ['bar input', 'bar keydown Enter 13', 'bar keypress Enter 13', 'bar keyup Enter 13']);
+  assert.equal(page.searchById(pageWith({}), '7'), false);
+});
+
+test('stringUrl: a normal link to a string', () => {
+  assert.equal(page.stringUrl({ id: '561600', fileId: '15922' }), 'https://crowdin.com/editor/the-chronicles-of-myrtana/15922/en-cs#561600');
+});
+
+test('firstRowId: the first string of the list', () => {
+  assert.equal(page.firstRowId(pageWith({ [S.phrase]: { id: 'phrase_12' } })), '12');
+  assert.equal(page.firstRowId(pageWith({})), null);
+});

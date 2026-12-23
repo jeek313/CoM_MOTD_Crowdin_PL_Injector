@@ -1,4 +1,4 @@
-// Reads the Crowdin editor: which view is open, which string is selected, and where to put the player.
+// Reads the Crowdin editor: which view is open, which string is selected, and where to put the player. Selects strings.
 (function (root) {
   'use strict';
   const NS = (root.CoMPL = root.CoMPL || {});
@@ -20,6 +20,7 @@
       marker: '#texts_list .proofread-string-wrapper',
       selectedCell: '#texts_list .proofread-string-translation.selected',
       row: '.proofread-string-wrapper',
+      cell: '.proofread-string-translation',
       key: '.source-string-key',
       phrase: '[id^="phrase_"]',
       sourceText: '.source-string-container',
@@ -27,12 +28,14 @@
     otherLanguages: {
       toggler: '#all-languages-toggler',
     },
+    searchBar: '#editor_search_bar',
   };
 
   // A glossary term Crowdin marked in the English source (not the copies the player makes of them).
   const TERM_MARK = '.term_item[data-term-uid]:not([data-com-motd-copy])';
 
   const POLISH = 'Polish';
+  const EDITOR = 'https://crowdin.com/editor/the-chronicles-of-myrtana';
 
   function detectView(doc) {
     if (doc.querySelector(SELECTORS.comfortable.marker)) return 'comfortable';
@@ -141,6 +144,47 @@
     return pickPolish(Array.from(panel.children, c => c.innerText || ''));
   }
 
+  /** Presses a string's row in the list, as a mouse would. @returns {boolean} whether it is in the list */
+  function pressRow(doc, id) {
+    const phrase = /^\d+$/.test(id) ? doc.querySelector(`#phrase_${id}`) : null;
+    if (!phrase) return false;
+    const { MouseEvent } = doc.defaultView;
+    const row = phrase.closest(SELECTORS.sideBySide.row);
+    const target = row ? row.querySelector(SELECTORS.sideBySide.cell) : phrase;
+    if (!target) return false;
+    for (const type of row ? ['mousedown', 'mouseup', 'click'] : ['mousedown']) {
+      target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }));
+    }
+    return true;
+  }
+
+  /** The first string in the list; it changes when another file or page has loaded. */
+  function firstRowId(doc) {
+    const phrase = doc.querySelector(SELECTORS.sideBySide.phrase);
+    return phrase ? phrase.id.replace(/^phrase_/, '') : null;
+  }
+
+  /** The open file, or null in "All Strings". */
+  function openFileId(doc) {
+    const file = doc.location.pathname.split('/')[3];
+    return /^\d+$/.test(file || '') ? file : null;
+  }
+
+  /** Searches the open file for a string's ID with Crowdin's own search. */
+  function searchById(doc, id) {
+    const bar = doc.querySelector(SELECTORS.searchBar);
+    if (!bar) return false;
+    const { Event, KeyboardEvent } = doc.defaultView;
+    bar.value = id;
+    bar.dispatchEvent(new Event('input', { bubbles: true }));
+    for (const type of ['keydown', 'keypress', 'keyup']) {
+      bar.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    }
+    return true;
+  }
+
+  const stringUrl = ({ id, fileId }) => `${EDITOR}/${fileId}/en-cs#${id}`;
+
   function observeEditor(doc, onChange) {
     const debounced = util.debounce(onChange, 100);
     const observer = new MutationObserver(debounced);
@@ -156,7 +200,7 @@
 
   const api = {
     SELECTORS, TERM_MARK, detectView, readCurrentString, findAnchor, sourceElement, readSourceTerms,
-    parseLanguageItem, pickPolish, readPolishFromDom, observeEditor,
+    parseLanguageItem, pickPolish, readPolishFromDom, pressRow, firstRowId, openFileId, searchById, stringUrl, observeEditor,
   };
   NS.crowdinPage = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

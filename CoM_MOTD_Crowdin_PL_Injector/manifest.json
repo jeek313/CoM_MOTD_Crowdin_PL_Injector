@@ -3,6 +3,7 @@
   "name": "CoM_MOTD_Crowdin_PL_Injector",
   "version": "2.0",
   "description": "Shows the Polish text and plays the Polish voice line (with its speaker) from your local Archolos install in the Crowdin editor.",
+  "minimum_chrome_version": "111",
   "content_scripts": [
     {
       "matches": [
@@ -28,11 +29,22 @@
         "src/dialogueView.js",
         "src/playback.js",
         "src/crowdinPage.js",
+        "src/lineJump.js",
         "src/termMarks.js",
         "src/playerUi.js",
         "src/main.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://crowdin.com/editor/the-chronicles-of-myrtana/*",
+        "https://crowdin.com/translate/the-chronicles-of-myrtana/*",
+        "https://crowdin.com/proofread/the-chronicles-of-myrtana/*"
+      ],
+      "js": ["src/pageBridge.js"],
+      "run_at": "document_idle",
+      "world": "MAIN"
     }
   ],
   "browser_specific_settings": {

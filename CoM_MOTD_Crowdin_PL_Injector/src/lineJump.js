@@ -1,0 +1,120 @@
+// Selects a string in the Crowdin editor the way a user would: opens its file and list page, then presses its row.
+(function (root) {
+  'use strict';
+  const NS = (root.CoMPL = root.CoMPL || {});
+  const util = NS.util || require('./util.js');
+
+  const STEP_MS = 100;
+  const LOAD_MS = 8000;  // opening a file or a page takes one to three seconds
+  const MOST_PAGES = 8, PAGES_AT_ONCE = 4;
+
+  /** The extension's side of pageBridge.js. Only JSON text crosses: Firefox keeps the worlds' objects apart. */
+  function createBridge(doc, { timeoutMs = 3000 } = {}) {
+    let calls = 0;
+    const name = `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+    return {
+      call: (method, arg) => new Promise((resolve, reject) => {
+        const id = `${name}-${++calls}`;
+        const finish = (settle, value) => { clearTimeout(timer); doc.removeEventListener('com-motd-pl:reply', onReply); settle(value); };
+        const timer = setTimeout(() => finish(reject, new Error(`No answer from the page: ${method}`)), timeoutMs);
+        function onReply(e) {
+          let reply = null;
+          try { reply = JSON.parse(e.detail); } catch (_) { return; }
+          if (!reply || reply.id !== id) return;
+          if (reply.ok) finish(resolve, reply.value); else finish(reject, new Error(`The page can't do that: ${method}`));
+        }
+        doc.addEventListener('com-motd-pl:reply', onReply);
+        doc.dispatchEvent(new CustomEvent('com-motd-pl:call', { detail: JSON.stringify({ id, method, arg }) }));
+      }),
+    };
+  }
+
+  const SUPERSEDED = new Error('superseded');
+
+  /**
+   * @param {object} deps
+   * @param {Document} deps.doc
+   * @param {object} deps.page      crowdinPage
+   * @param {{call: Function}} deps.bridge
+   * @param {{listPage: Function}} deps.strings  from crowdinStrings
+   * @param {(ms: number) => Promise<void>} deps.wait
+   * @param {(url: string) => void} deps.onFail  gets a normal link to the string
+   */
+  function create({ doc, page, bridge, strings, wait, onFail }) {
+    const guard = util.createLatestGuard();
+
+    /** @returns {Promise<'row'|'page'|'search'|'failed'|'superseded'>} how the string was selected */
+    async function jump(string) {
+      const token = guard.next();
+      const check = () => { if (!guard.isCurrent(token)) throw SUPERSEDED; };
+      const press = () => page.pressRow(doc, string.id);
+      const isOpen = () => page.openFileId(doc) === string.fileId;
+
+      async function until(isDone) {
+        for (let waited = 0; !isDone(); waited += STEP_MS) {
+          if (waited >= LOAD_MS) return false;
+          await wait(STEP_MS);
+          check();
+        }
+        return true;
+      }
+
+      /** The string's page in the list as the user has it filtered and ordered, or null. */
+      async function findPage() {
+        const params = await bridge.call('listParams');
+        for (let first = 1; first <= MOST_PAGES; first += PAGES_AT_ONCE) {
+          check();
+          const pages = await Promise.all(Array.from({ length: PAGES_AT_ONCE }, (_, i) => strings.listPage(params, first + i)));
+          const at = pages.findIndex(list => list.some(s => s.id === string.id));
+          if (at >= 0) return first + at;
+          if (pages.some(list => !list.length)) return null;
+        }
+        return null;
+      }
+
+      async function throughList() {
+        let search = null;
+        if (!isOpen()) {
+          const before = page.firstRowId(doc);
+          await bridge.call('openFile', string.fileId);
+          check();
+          // The address changes first and the list about a second later. Until then the old file's rows are there.
+          if (!await until(isOpen)) return false;
+          search = findPage();
+          search.catch(() => {}); // awaited below, unless the row turns up first
+          await until(() => page.firstRowId(doc) !== before);
+          if (press()) return true;
+        }
+        const n = await (search || findPage());
+        check();
+        if (n === null) return false;
+        await bridge.call('goPage', n);
+        check();
+        return until(press);
+      }
+
+      async function throughSearch() {
+        if (page.openFileId(doc) !== null && !isOpen()) return false; // it only finds strings of the open file
+        return page.searchById(doc, string.id) && until(press);
+      }
+
+      try {
+        if (press()) return 'row';
+        try { if (await throughList()) return 'page'; } catch (err) { if (err === SUPERSEDED) throw err; }
+        check();
+        if (await throughSearch()) return 'search';
+      } catch (err) {
+        if (err === SUPERSEDED) return 'superseded';
+      }
+      if (!guard.isCurrent(token)) return 'superseded';
+      onFail(page.stringUrl(string));
+      return 'failed';
+    }
+
+    return { jump };
+  }
+
+  const api = { create, createBridge };
+  NS.lineJump = api;
+  if (typeof module === 'object' && module.exports) module.exports = api;
+})(globalThis);
