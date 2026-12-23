@@ -11,8 +11,9 @@
    * @param {Document} deps.doc
    * @param {object} deps.page               crowdinPage
    * @param {{call: Function}} deps.bridge   from lineJump.createBridge
+   * @param {(target: object) => boolean} deps.isOwn  whether an element is the extension's
    */
-  function create({ doc, page, bridge }) {
+  function create({ doc, page, bridge, isOwn }) {
     let isWatching = false;
 
     function watch() {
@@ -63,7 +64,22 @@
         return () => doc.removeEventListener('com-motd-pl:saved', listener);
       },
 
-      /** Whether Crowdin goes to the next string after saving. */
+      /**
+       * Keeps the cursor in an element: whenever Crowdin puts it into one of its text boxes, it comes back. A real click
+       * in Crowdin ends that, since the user wants to be there.
+       * @param {() => void} onTaken  the user has clicked in Crowdin
+       * @returns {{release: () => void}}
+       */
+      holdFocus(node, onTaken) {
+        const onFocus = e => { if (page.isTranslationBox(e.target)) node.focus({ preventScroll: true }); };
+        const onPress = e => { if (e.isTrusted && !isOwn(e.target)) { release(); onTaken(); } }; // a jump's own presses aren't trusted
+        const release = () => { doc.removeEventListener('focusin', onFocus, true); doc.removeEventListener('mousedown', onPress, true); };
+        doc.addEventListener('focusin', onFocus, true);
+        doc.addEventListener('mousedown', onPress, true);
+        return { release };
+      },
+
+      /** Whether Crowdin goes to the next string after saving: the user's "Automatically move to next string" setting. */
       movesOn: () => bridge.call('movesOn').then(value => value === true, () => false),
     };
   }

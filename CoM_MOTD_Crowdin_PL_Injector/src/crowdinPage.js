@@ -35,6 +35,7 @@
       tick: '.phrase-left label.checkbox input[type="checkbox"]',
       save: '#suggestion-actions-panel-root .suggest_translation', // saves every ticked string
     },
+    anyBox: '#translation, [id^="area-"]',
     otherLanguages: {
       toggler: '#all-languages-toggler',
     },
@@ -206,6 +207,9 @@
     return open.view === 'comfortable' ? doc.querySelector(SELECTORS.comfortable.box) : doc.getElementById(`area-${id}_-1`);
   }
 
+  /** Whether an element is one of Crowdin's boxes for a translation, of any string. */
+  const isTranslationBox = node => !!node && !!node.matches && node.matches(SELECTORS.anyBox);
+
   /** Crowdin's Save button of the current view, or null. */
   function saveButton(doc) {
     const view = detectView(doc);
@@ -277,7 +281,7 @@
 
   const api = {
     SELECTORS, TERM_MARK, detectView, readCurrentString, findAnchor, sourceElement, readSourceTerms, termsIn, readRows, readListFrame,
-    parseLanguageItem, pickPolish, readPolishFromDom, pressRow, firstRowId, openFileId, searchById, showStrings, translationBox, saveButton, tickedIds, stringUrl, findRightPanel, observeEditor,
+    parseLanguageItem, pickPolish, readPolishFromDom, pressRow, firstRowId, openFileId, searchById, showStrings, translationBox, isTranslationBox, saveButton, tickedIds, stringUrl, findRightPanel, observeEditor,
   };
   NS.crowdinPage = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

@@ -86,7 +86,7 @@ class Element {
   get value() { return this.text ?? ''; }
   set value(v) { this.text = String(v); this.setSelectionRange(this.text.length, this.text.length); }
   setSelectionRange(start, end) { const most = this.value.length; this.selectionStart = Math.min(start, most); this.selectionEnd = Math.min(end, most); }
-  focus() { if (this.isConnected) this.ownerDocument.focused = this; }
+  focus() { if (!this.isConnected || this.ownerDocument.focused === this) return; this.ownerDocument.focused = this; this.dispatch('focusin'); }
   get activeElement() { const { focused } = this.ownerDocument; return focused && this.contains(focused) ? focused : null; }
 
   dispatchEvent(event) { return !this.dispatch(event.type, event).defaultPrevented; }

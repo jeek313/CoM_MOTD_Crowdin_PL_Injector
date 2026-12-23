@@ -9,7 +9,9 @@ const { fakeEditor } = require('./helpers/fakeEditor.js');
 function setup(view, { answers = {}, texts = { 11: 'Ahoj.', 12: 'Sbohem.' } } = {}) {
   const doc = fakeDom(), editor = fakeEditor(doc, view, { ...texts }), calls = [];
   const bridge = { call: async method => { calls.push(method); if (!(method in answers)) throw new Error('no answer'); return answers[method]; } };
-  return { doc, editor, calls, box: crowdinBox.create({ doc, page, bridge }) };
+  const section = doc.createElement('div'); // the extension's own
+  doc.body.append(section);
+  return { doc, editor, calls, section, box: crowdinBox.create({ doc, page, bridge, isOwn: target => target === section }) };
 }
 const savedEvent = (doc, detail) => doc.documentElement.dispatch('com-motd-pl:saved', { detail });
 
@@ -115,4 +117,39 @@ test('movesOn: Crowdin\'s setting; no answer counts as no', async () => {
   assert.equal(await setup('comfortable', { answers: { movesOn: true } }).box.movesOn(), true);
   assert.equal(await setup('comfortable', { answers: { movesOn: false } }).box.movesOn(), false);
   assert.equal(await setup('comfortable').box.movesOn(), false);
+});
+
+for (const view of ['comfortable', 'side-by-side']) {
+  test(`${view}: held focus comes back from Crowdin's box, but not from its search field`, () => {
+    const { doc, editor, section, box } = setup(view), search = doc.createElement('input');
+    doc.body.append(search);
+    const hold = box.holdFocus(section, () => assert.fail('nobody has clicked'));
+    section.focus();
+    editor.boxOf('11').focus();
+    assert.equal(doc.focused, section);
+    editor.select('12');
+    editor.boxOf('12').focus();
+    assert.equal(doc.focused, section);
+    search.focus();
+    assert.equal(doc.focused, search);
+    hold.release();
+    editor.boxOf('12').focus();
+    assert.equal(doc.focused, editor.boxOf('12'));
+  });
+}
+
+test('a real click in Crowdin lets go', () => {
+  const { doc, editor, section, box } = setup('comfortable');
+  let taken = 0;
+  const hold = box.holdFocus(section, () => { taken++; });
+  editor.boxOf('11').dispatch('mousedown', { isTrusted: false }); // a jump's own press
+  section.dispatch('mousedown', { isTrusted: true });
+  editor.boxOf('11').focus();
+  assert.deepEqual([taken, doc.focused], [0, section]);
+  editor.boxOf('11').dispatch('mousedown', { isTrusted: true });
+  editor.boxOf('11').focus();
+  assert.deepEqual([taken, doc.focused], [1, editor.boxOf('11')]);
+  editor.boxOf('11').dispatch('mousedown', { isTrusted: true });
+  hold.release();
+  assert.equal(taken, 1);
 });

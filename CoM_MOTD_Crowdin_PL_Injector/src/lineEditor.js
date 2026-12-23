@@ -39,6 +39,7 @@
 
     /** Takes over what Crowdin's box holds. */
     function check() {
+      if (state.isBusy && !box.read(state.id)) return; // Crowdin can go on before it says that the text is saved
       const now = textNow(state.id);
       set({ ...now, message: now.text === state.text ? state.message : null });
     }

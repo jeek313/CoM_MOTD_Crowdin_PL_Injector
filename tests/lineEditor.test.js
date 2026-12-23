@@ -199,3 +199,17 @@ test('Crowdin moves on while saving: the outcome isn\'t written under the next s
   assert.equal(await saving, true);
   assert.deepEqual([t.editor.state.id, t.editor.state.isChanged, t.editor.state.message], ['12', false, null]);
 });
+
+test('Crowdin goes on before it reports the save: the new text stays, and isn\'t shown as the old one', async () => {
+  const t = setup();
+  t.editor.select('11');
+  t.editor.type('Ahoj!');
+  const saving = t.editor.save();
+  t.crowdin.id = '12';
+  await t.pass(300);
+  assert.deepEqual([t.editor.state.text, t.editor.state.isBusy], ['Ahoj!', true]);
+  await t.report('11');
+  assert.equal(await saving, true);
+  await t.pass(300);
+  assert.deepEqual([t.editor.state.text, t.editor.state.isChanged, t.editor.state.isEditable], ['Ahoj!', false, false]);
+});

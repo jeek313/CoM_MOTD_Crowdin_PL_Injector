@@ -10,10 +10,12 @@
   const wordCount = NS.wordCount || require('./wordCount.js');
   const linePlayer = NS.linePlayer || require('./linePlayer.js');
   const lineEditor = NS.lineEditor || require('./lineEditor.js');
+  const sharedLines = NS.sharedLines || require('./sharedLines.js');
 
   const LOG = '[CoM_MOTD_Crowdin_PL_Injector]';
   const SAVED_AFTER_MS = 1500; // Crowdin moves to the next string before the last one is saved
   const ARRIVED_AFTER_MS = 1000; // a pressed row is the selected string well before this
+  const LEAVES_MS = 500, STEP_MS = 50; // Crowdin has gone to its next string this long after saving, if it goes at all
   const NEXT = 'next'; // stands for the ID of a line that isn't known yet
 
   /**
@@ -46,16 +48,19 @@
     let opening = null;        // ID of the string a click is opening
     let deferred = null;       // a string Crowdin selected on the way there
     let cursorFor = null;      // ID of the string whose text box gets the cursor as soon as it is there
+    // From the user's save until the next line of the conversation is ready: {target: its string's ID, hold, arrival, isRepeated}.
+    // hold: keeps the cursor here; arrival: stands for the time after Crowdin got there, null before; isRepeated: it was opened twice.
+    let moving = null;
     let isListening = false;   // to what Crowdin saves
     let isDrawing = false;
-    const showGuard = util.createLatestGuard(), neighbourGuard = util.createLatestGuard();
+    const showGuard = util.createLatestGuard(), neighbourGuard = util.createLatestGuard(), openGuard = util.createLatestGuard();
     const polish = new Map();  // string's ID -> text, null when there is none
     const asked = new Set();   // IDs whose Polish is on its way
     const missing = new Set(); // IDs whose Polish failed, or was dropped when the section closed: asked for again when the user goes on
     const byText = new Map();  // Czech text -> the choices in Crowdin that have it
 
     const ui = createUi({ onLine, onPlay: onPlayLine, onToggle, onToggleAll, onPlace, onNeighbour, onVisible, onRowsShown: ids => ids.forEach(askPolish), onAction: onUiAction,
-      onType: text => editor.type(text), onSave: () => editor.save() });
+      onType: text => editor.type(text), onSave });
     const player = linePlayer.create({ engine, loadAudio, onPlay, frame, onChange: drawSoon, onProgress: ui.setProgress });
     const editor = lineEditor.create({ box, wait, onChange: drawSoon, savedText: id => (strings.byId(id) || {}).cs });
     const jump = createJump(url => { problem = messages.dialogue.jumpFailed(url); });
@@ -136,13 +141,16 @@
       ui.render(view, {
         progress: progressOf(open || {}),
         neighbours: neighbours && { previous: buttonOf(neighbours.previous), next: buttonOf(neighbours.next) },
-        playingKey: player.isPlaying ? player.id : null, canPlay: hasRecording, openingId: opening, editor: editor.state,
+        playingKey: player.isPlaying ? player.id : null, canPlay: hasRecording, openingId: opening, editor: editorNow(),
         notice: problem || (open && open.failure ? failureNotice(open.failure) : null) || notice,
       });
       if (view) view.needPolish.forEach(askPolish);
       const { state } = editor;
       if (cursorFor && !opening && state && state.id === cursorFor && state.isEditable && ui.focusBox()) cursorFor = null;
     }
+
+    /** Until the next line is ready, the box stays where it is with the cursor, but takes no text. */
+    const editorNow = () => (editor.state && isLeaving() ? { ...editor.state, isEditable: true, isLocked: true } : editor.state);
 
     /** Draws once for everything that arrives until the next frame. */
     function drawSoon() {
@@ -301,6 +309,7 @@
 
     function onVisible(visible) {
       isVisible = visible;
+      if (!visible) stopMoving();
       followString();
       if (!visible) {
         showGuard.next();
@@ -336,7 +345,8 @@
       if (!side) return;
       const token = neighbourGuard.next();
       problem = null;
-      if (opening) opening = NEXT; // what the jump under way still selects isn't followed
+      if (opening || isLeaving()) opening = NEXT; // what the jump under way still selects isn't followed
+      letGo();
       enter('conversation', [side.place], 0);
       draw();
       const shown = open;
@@ -350,14 +360,17 @@
     /** Nothing is being opened any more. @param isStaying  show the same conversation, wherever Crowdin has ended up */
     function arrive(failure, isStaying) {
       const next = deferred;
+      letGo();
       opening = deferred = null;
       if (next) change(next, failure, isStaying); else draw();
     }
 
     /** @param {boolean} isEdit  the Czech text was clicked: the cursor goes into the section's own box, not Crowdin's */
     function onLine(id, isEdit) {
+      letGo();
       cursorFor = isEdit ? id : null;
-      if (id !== current.stringId || opening) { openLine(id); return; }
+      if (deferred && !opening && id === deferred.stringId) { arrive(null); return; } // Crowdin has just gone there by itself
+      if (id !== idInCrowdin() || opening) { openLine(id); return; }
       draw(); // the box may have to move: a string can be there twice
       waitForBox();
     }
@@ -368,16 +381,20 @@
       if (id) wait(ARRIVED_AFTER_MS).then(() => { if (cursorFor === id && !opening) cursorFor = null; });
     }
 
+    /** Crowdin can be at another string than the section, which waits for the one that is being opened. */
+    const idInCrowdin = () => (deferred || current).stringId;
+
     /** Opens a line in Crowdin. The section stays as it is until Crowdin is there. */
     async function openLine(id, isStaying = false) {
       const string = strings.byId(id);
-      if (!string || id === opening || (id === current.stringId && !opening)) return;
+      if (!string || id === opening || (id === idInCrowdin() && !opening)) return;
+      const token = openGuard.next();
       problem = null;
       opening = id;
       draw();
       const outcome = await jump(string);
       if (opening === id && outcome !== 'failed' && outcome !== 'cancelled') await wait(ARRIVED_AFTER_MS);
-      if (opening !== id) return;
+      if (opening !== id || !openGuard.isCurrent(token)) return;
       const hasFailed = outcome === 'failed';
       arrive(hasFailed ? problem : null, isStaying && hasFailed);
     }
@@ -394,6 +411,76 @@
       const failure = await player.toggle(key, voice);
       if (failure) problem = failure;
       drawSoon();
+    }
+
+    // ---- after a save, on to the next line ----
+
+    const isLeaving = () => !!moving && !moving.arrival;
+
+    function letGo() {
+      if (moving) moving.hold.release();
+      moving = null;
+    }
+
+    /** Stays where Crowdin is, unless a line is still being opened. */
+    function stopMoving() {
+      if (!moving) return;
+      if (opening) letGo(); else arrive(null);
+    }
+
+    /** The next row on screen with a string of its own. Lines that many characters share are in another file. */
+    function idAfter(rowId) {
+      const at = view.rows.findIndex(r => r.rowId === rowId);
+      if (at < 0) return null;
+      const before = new Set(view.rows.slice(0, at + 1).map(r => r.id));
+      const next = view.rows.slice(at + 1).find(r => r.kind !== 'group' && r.id && !before.has(r.id) && !sharedLines.parse((strings.byId(r.id) || {}).key));
+      return next ? next.id : null;
+    }
+
+    /** Saves the line. If Crowdin is set to go to the next string then, the next line of the conversation opens instead of it. */
+    async function onSave(rowId) {
+      if (isLeaving() || !editor.state) return;
+      letGo();
+      const { id } = editor.state, next = idAfter(rowId);
+      const mine = moving = { target: next || id, hold: null, arrival: null, isRepeated: false };
+      mine.hold = box.holdFocus(ui.box, () => { if (moving === mine) stopMoving(); });
+      const saving = editor.save();
+      if (editor.state.isBusy) draw(); // at once: what is typed now isn't part of the saved text
+      const goesOn = await saving && await box.movesOn();
+      for (let waited = 0; goesOn && moving === mine && !deferred && waited < LEAVES_MS; waited += STEP_MS) await wait(STEP_MS);
+      if (moving !== mine) return;
+      if (!goesOn || (!deferred && !next)) stopMoving(); else openNext();
+    }
+
+    function openNext() {
+      const { target } = moving;
+      cursorFor = target;
+      if (idInCrowdin() === target) { arriveAt(deferred); return; }
+      openLine(target, true);
+      if (opening !== target) stopMoving(); // it can't be opened
+    }
+
+    /** Crowdin is at the next line. Its own next string can still come after it: then the line is opened once more. */
+    function arriveAt(next) {
+      const mine = moving, arrival = mine.arrival = {};
+      opening = deferred = null;
+      change(next);
+      wait(ARRIVED_AFTER_MS).then(() => { if (moving === mine && mine.arrival === arrival) letGo(); });
+    }
+
+    /** @returns {boolean} whether the string Crowdin has selected is taken care of */
+    function selectedWhileMoving(next) {
+      if (next.stringId === moving.target && opening) { arriveAt(next); return true; }
+      if (moving.arrival) {
+        if (next.stringId === moving.target) return false;
+        if (moving.isRepeated) { letGo(); return false; }
+        Object.assign(moving, { arrival: null, isRepeated: true });
+        deferred = next;
+        openNext();
+        return true;
+      }
+      deferred = next.stringId === current.stringId ? null : next;
+      return true;
     }
 
     // ---- the editor ----
@@ -427,11 +514,13 @@
       ui,
       /** @param {{key: string, stringId: string}} next  the string selected in Crowdin */
       setString(next) {
+        if (moving && selectedWhileMoving(next)) return;
         if (opening && next.stringId !== opening) { deferred = next; return; } // opening a file selects its first string
         opening = deferred = null;
         change(next);
       },
       setIndex(next) {
+        stopMoving();
         index = next;
         player.stop();
         open = null;

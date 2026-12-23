@@ -151,7 +151,7 @@
   /**
    * @param {Document} doc
    * @param {object} handlers  onLine(id, isEdit), onPlay(key, voice), onToggle(optionId), onToggleAll(groupId, open), onPlace(delta),
-   *   onNeighbour(delta), onVisible(visible), onRowsShown(ids), onAction(id), onType(text), onSave()
+   *   onNeighbour(delta), onVisible(visible), onRowsShown(ids), onAction(id), onType(text), onSave(rowId)
    *   isEdit: the Czech text was clicked
    */
   function create(doc, handlers) {
@@ -410,7 +410,7 @@
     // ---- the text box ----
 
     // One for all lines: it moves into the selected one, in place of its Czech text.
-    const box = el('textarea'), grow = el('span', 'grow', box), saveButton = button('save', 'Save (Ctrl+Enter)', () => handlers.onSave(), 'Save'), problem = el('span', 'problem');
+    const box = el('textarea'), grow = el('span', 'grow', box), saveButton = button('save', 'Save (Ctrl+Enter)', () => handlers.onSave(boxAt.rowId), 'Save'), problem = el('span', 'problem');
     const edit = el('span', 'edit', grow, el('span', 'tools', saveButton, problem));
     let boxAt = null;        // where it is: {id: the string's, rowId, text: the element it stands for}
     box.rows = 1;
@@ -425,7 +425,7 @@
     box.addEventListener('keydown', e => {
       if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
-      handlers.onSave();
+      handlers.onSave(boxAt.rowId);
     });
 
     const caretNow = () => (shadow.activeElement === box ? { id: boxAt.id, start: box.selectionStart, end: box.selectionEnd } : null);
@@ -446,6 +446,7 @@
       Object.assign(boxAt, { id: editor.id, rowId: row.rowId });
       if (box.value !== editor.text) box.value = editor.text;
       grow.setAttribute('data-text', editor.text);
+      box.readOnly = !!editor.isLocked;
       saveButton.hidden = !editor.isChanged;
       saveButton.disabled = editor.isBusy;
       saveButton.textContent = editor.isBusy ? 'Saving…' : 'Save';
@@ -614,6 +615,7 @@
 
     return {
       get visible() { return visible; },
+      box,
       /** Whether an event with this target, as the page sees it, happened in the section. */
       owns: target => target === host,
 
@@ -645,7 +647,7 @@
        * @param {{playingKey?: string|null, openingId?: string|null, canPlay?: (key: string) => boolean, notice?: object|null,
        *   progress?: object|null, neighbours?: {previous: object|null, next: object|null}|null, editor?: object|null}} state
        *   progress: from wordCount, undefined while it isn't known; neighbours: each {text: string|null, progress};
-       *   editor: the state of lineEditor; openingId: the string a click is opening; notice: {message, tone?, actions?: [{id, label, title?}], link?: {href, label}}
+       *   editor: the state of lineEditor, with isLocked while the text can't be changed; openingId: the string a click is opening; notice: {message, tone?, actions?: [{id, label, title?}], link?: {href, label}}
        */
       render(view, state = {}) {
         last = { view, state };

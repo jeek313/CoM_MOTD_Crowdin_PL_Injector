@@ -76,7 +76,7 @@
         strings,
         names,
         engine: playback.createPlaybackEngine(),
-        box: crowdinBox.create({ doc, page: crowdinPage, bridge }),
+        box: crowdinBox.create({ doc, page: crowdinPage, bridge, isOwn }),
         hasRecording: key => !!index && index.resolve(key).length > 0,
         loadAudio,
         onPlay: () => { engine.pause(); if (rowPlayer) rowPlayer.pause(); },

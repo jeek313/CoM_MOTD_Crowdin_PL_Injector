@@ -592,7 +592,7 @@ test('Ctrl+Enter and "Save" reach onSave; no key reaches Crowdin', () => {
   assert.equal(box.dispatch('keydown', { key: 'Enter', ctrlKey: true }).defaultPrevented, true);
   assert.equal(box.dispatch('keydown', { key: 'Enter', metaKey: true }).defaultPrevented, true);
   q('.save').click();
-  assert.deepEqual(calls.filter(c => c[0] !== 'onType'), [['onSave'], ['onSave'], ['onSave']]);
+  assert.deepEqual(calls.filter(c => c[0] !== 'onType'), [['onSave', 'main/1'], ['onSave', 'main/1'], ['onSave', 'main/1']]);
   assert.equal(q('.save').dispatch('mousedown').defaultPrevented, true); // the cursor stays in the box
 });
 
@@ -614,5 +614,18 @@ test('a click on Czech text asks for the box, elsewhere in the row not', () => {
   calls.length = 0;
   q('textarea').dispatch('click');
   q('.save').dispatch('click');
-  assert.deepEqual(calls, [['onSave']]);
+  assert.deepEqual(calls, [['onSave', 'main/2']]);
+});
+
+test('a locked box keeps its place and the cursor, but takes no text', () => {
+  const { doc, ui, q } = setup();
+  const rows = viewOf([line(1, { selected: true }), line(2)]);
+  ui.render(rows, editing(1, 'cs new'));
+  const box = q('textarea');
+  assert.deepEqual([box, box.readOnly], [ui.box, false]);
+  box.focus();
+  ui.render(rows, { ...editing(1, 'cs new', { isLocked: true }), openingId: '2' });
+  assert.deepEqual([q('textarea') === box, box.readOnly, doc.focused === box], [true, true, true]);
+  ui.render(viewOf([line(1), line(2, { selected: true })]), editing(2, 'cs 2'));
+  assert.equal(box.readOnly, false);
 });

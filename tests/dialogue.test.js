@@ -62,13 +62,15 @@ function setup({ index = fakeIndex(), isVisible = true, missing = [], texts = {}
     getLine: line => known.get((line.shared ? `SVM_COMMON_${line.shared}` : line.key).toUpperCase()) || null,
     byId: id => [...known.values()].find(s => s.id === id) || null,
   };
-  const ui = { render: (view, state) => renders.push({ view, state }), setProgress: f => calls.push(['progress', f]), focusBox: () => { calls.push(['focusBox']); return true; } };
-  const crowdin = { id: null, isEditable: true, texts: {}, presses: [], reads: 0, listeners: [] }; // Crowdin's own box; `id`: the string that is open
+  const ui = { render: (view, state) => renders.push({ view, state }), setProgress: f => calls.push(['progress', f]), focusBox: () => { calls.push(['focusBox']); return true; }, box: 'the box' };
+  const crowdin = { id: null, isEditable: true, texts: {}, presses: [], reads: 0, listeners: [], isMovingOn: true, hold: null }; // Crowdin's own box; `id`: the string that is open
   const box = {
     read: id => { crowdin.reads++; return id === crowdin.id ? { text: crowdin.texts[id] ?? stringOf(id.slice(3)).cs, isEditable: crowdin.isEditable } : null; },
     write: (id, text) => { if (id !== crowdin.id) return false; crowdin.texts[id] = text; return true; },
     save: id => { crowdin.presses.push([id, crowdin.texts[id]]); return 'pressed'; },
     onSaved: fn => { crowdin.listeners.push(fn); },
+    movesOn: async () => crowdin.isMovingOn,
+    holdFocus: (node, onTaken) => { crowdin.hold = { node, isHeld: true, take() { this.isHeld = false; onTaken(); } }; const { hold } = crowdin; return { release: () => { hold.isHeld = false; } }; },
   };
   const listeners = [];
   const engine = {
@@ -853,4 +855,248 @@ test('the line couldn\'t be opened, or Crowdin ended up elsewhere: the cursor is
     await t.select(LAST); // later, by a click in Crowdin
     assert.equal(t.focused(), 0, outcome);
   }
+});
+
+// ---- on to the next line ----
+
+const YES = 'DIA_KURT_A_YES_CHOICE', NO = 'DIA_KURT_A_NO_CHOICE', ELSEWHERE = 'DIA_KURT_B_01_01';
+const jumpedTo = t => t.jumps.map(j => j.string.key);
+const onlyShown = t => [...new Set(t.renders.filter(r => r.view).map(r => r.view.id))];
+
+/** The user changes the selected line and saves it. `to`: the string Crowdin then goes to by itself, null if it stays. */
+async function saveLine(t, { to = ELSEWHERE, isReported = true } = {}) {
+  const id = t.crowdin.id;
+  t.handlers.onType(`new ${id}`);
+  t.handlers.onSave(t.rows().find(r => r.selected).rowId);
+  await t.flush();
+  if (isReported) await t.report(id);
+  if (to) await t.select(to);
+  await t.timers(50);
+}
+/** Crowdin arrives at the string that the section is opening. */
+async function arrive(t) {
+  await t.select(t.jumps.at(-1).string.key);
+  t.jumps.at(-1).done('row');
+  await t.flush();
+}
+
+test('saved, and Crowdin moves on: the next line of the conversation opens, with the cursor in its box', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  await saveLine(t);
+  assert.deepEqual([jumpedTo(t), t.last().state.openingId, t.focused()], [[YES], t.idOf(YES), 0]);
+  assert.equal(t.crowdin.hold.node, 'the box');
+  await arrive(t);
+  assert.deepEqual([t.last().state.openingId, t.last().state.editor.id, t.focused(), t.row(FIRST).selected], [null, t.idOf(YES), 1, false]);
+  assert.equal(t.crowdin.hold.isHeld, true); // Crowdin may still reach for the cursor
+  await t.timers(1000);
+  assert.equal(t.crowdin.hold.isHeld, false);
+  assert.deepEqual([jumpedTo(t), onlyShown(t)], [[YES], ['DIA_KURT_A']]); // the string in between was never followed
+  await saveLine(t); // and so on
+  assert.equal(jumpedTo(t).length, 2);
+});
+
+test('Crowdin moves on before it reports the save, or not at all: the next line opens just the same', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  await saveLine(t, { isReported: false });
+  assert.deepEqual([jumpedTo(t), t.last().view.id], [[], 'DIA_KURT_A']);
+  await t.report(t.idOf(FIRST));
+  assert.deepEqual(jumpedTo(t), [YES]);
+  const u = setup();
+  await u.select(FIRST);
+  await saveLine(u, { to: null });
+  assert.deepEqual(jumpedTo(u), []);
+  for (let i = 0; i < 9; i++) await u.timers(50); // half a second in all
+  assert.deepEqual(jumpedTo(u), [YES]);
+});
+
+test('the next line skips closed branches, the same string again and shared lines', async () => {
+  const t = setup();
+  await t.select(NO);
+  t.handlers.onToggle('m0.1'); // closes its branch
+  await saveLine(t);
+  assert.deepEqual(jumpedTo(t), [LAST]);
+  const bye = { ...line('KURT_BYE'), shared: 'BYE' };
+  const index = fakeIndex([{ ...other('DIA_KURT_A', FIRST, FIRST), steps: [line(FIRST), line(FIRST), bye, line(LAST), line(FIRST), line('DIA_KURT_A_NO_15_01')] }]);
+  const u = setup({ index });
+  await u.select(FIRST);
+  await saveLine(u);
+  assert.deepEqual(jumpedTo(u), [LAST]);
+  await arrive(u);
+  await u.timers(1000);
+  await saveLine(u);
+  assert.deepEqual(jumpedTo(u), [LAST, 'DIA_KURT_A_NO_15_01']);
+});
+
+test('the setting is off, or nothing was saved: it stays on the line', async () => {
+  const t = setup();
+  t.crowdin.isMovingOn = false;
+  await t.select(FIRST);
+  await saveLine(t, { to: null });
+  assert.equal(t.last().state.editor.isLocked, undefined);
+  await t.timers(1000);
+  assert.deepEqual([jumpedTo(t), t.last().state.editor.id, t.crowdin.hold.isHeld], [[], t.idOf(FIRST), false]);
+  const u = setup();
+  await u.select(FIRST);
+  await saveLine(u, { to: null, isReported: false });
+  assert.equal(u.last().state.editor.isLocked, true);
+  await u.timers(2000);
+  assert.deepEqual([jumpedTo(u), u.crowdin.hold.isHeld, u.last().state.editor.isLocked], [[], false, undefined]);
+  assert.match(u.last().state.editor.message, /hasn't saved this yet/);
+});
+
+test('Ctrl+Enter on a line that hasn\'t changed does nothing', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  t.handlers.onSave('main/0');
+  await t.flush();
+  assert.deepEqual([t.crowdin.presses, jumpedTo(t), t.crowdin.hold && t.crowdin.hold.isHeld, t.last().state.editor.isLocked], [[], [], false, undefined]);
+});
+
+test('after the last line it stays, or comes back if Crowdin has moved on', async () => {
+  const t = setup();
+  await t.select(LAST);
+  await saveLine(t, { to: null });
+  for (let i = 0; i < 9; i++) await t.timers(50);
+  assert.deepEqual([jumpedTo(t), t.last().state.editor.isLocked, t.crowdin.hold.isHeld], [[], undefined, false]);
+  const u = setup();
+  await u.select(LAST);
+  await saveLine(u);
+  assert.deepEqual(jumpedTo(u), [LAST]);
+  await arrive(u);
+  assert.deepEqual([u.last().state.openingId, u.last().state.editor.id, u.focused(), onlyShown(u)], [null, u.idOf(LAST), 1, ['DIA_KURT_A']]);
+});
+
+test('Crowdin\'s own next string arrives late: the wanted line is opened once more, and only once', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  await saveLine(t, { to: null });
+  for (let i = 0; i < 9; i++) await t.timers(50);
+  await arrive(t);
+  await t.select(ELSEWHERE);
+  assert.deepEqual([jumpedTo(t), onlyShown(t)], [[YES, YES], ['DIA_KURT_A']]);
+  await arrive(t);
+  assert.deepEqual([t.last().state.editor.id, t.focused()], [t.idOf(YES), 2]);
+  await t.select(ELSEWHERE);
+  await t.timers(1000);
+  assert.deepEqual([jumpedTo(t).length, t.last().view.id], [2, 'DIA_KURT_B']);
+});
+
+test('while the next line opens, the box is read-only and the row is marked as opening', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  await saveLine(t);
+  const { editor, openingId } = t.last().state;
+  assert.deepEqual([editor.id, editor.text, editor.isEditable, editor.isLocked, editor.isChanged, openingId], [t.idOf(FIRST), `new ${t.idOf(FIRST)}`, true, true, false, t.idOf(YES)]);
+  await arrive(t);
+  assert.equal(t.last().state.editor.isLocked, undefined);
+});
+
+test('the user clicks in Crowdin meanwhile: the section follows them', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  t.handlers.onType('Nazdar.');
+  t.handlers.onSave('main/0');
+  await t.flush();
+  t.crowdin.hold.take();
+  await t.select(ELSEWHERE);
+  assert.equal(t.last().view.id, 'DIA_KURT_B');
+  await t.report(t.idOf(FIRST));
+  await t.timers();
+  assert.deepEqual([jumpedTo(t), t.last().view.id], [[], 'DIA_KURT_B']);
+});
+
+test('a click on another line while Crowdin saves: that one opens', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  t.handlers.onType('Nazdar.');
+  t.handlers.onSave('main/0');
+  await t.flush();
+  t.handlers.onLine(t.idOf(LAST), true);
+  await t.report(t.idOf(FIRST));
+  await t.timers(50);
+  assert.deepEqual([jumpedTo(t), t.crowdin.hold.isHeld], [[LAST], false]);
+});
+
+test('the next line can\'t be opened: the message, and the conversation stays', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  await saveLine(t);
+  t.fail('https://crowdin.com/x#1');
+  t.jumps[0].done('failed');
+  await t.flush();
+  assert.match(t.last().state.notice.message, /Couldn't open this line/);
+  await t.timers(1000);
+  assert.deepEqual([onlyShown(t), t.crowdin.hold.isHeld, jumpedTo(t).length], [['DIA_KURT_A'], false, 1]);
+});
+
+test('saving in Crowdin\'s own box: the section follows Crowdin', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  await t.report(t.idOf(FIRST));
+  await t.select(ELSEWHERE);
+  assert.deepEqual([jumpedTo(t), t.last().view.id, t.crowdin.hold], [[], 'DIA_KURT_B', null]);
+});
+
+test('Crowdin\'s own next string is the next line of the conversation: nothing is pressed', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  await saveLine(t, { to: YES });
+  assert.deepEqual([jumpedTo(t), t.last().state.editor.id, t.last().state.editor.isLocked, t.focused()], [[], t.idOf(YES), undefined, 1]);
+});
+
+test('a jump that ended before its line was there doesn\'t end the second one', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  await saveLine(t);
+  t.jumps[0].done('row');
+  await t.flush();
+  await t.select(YES);
+  await t.select(ELSEWHERE);
+  assert.deepEqual(jumpedTo(t), [YES, YES]);
+  await t.timers(1000);
+  assert.deepEqual([t.last().state.openingId, onlyShown(t)], [t.idOf(YES), ['DIA_KURT_A']]);
+});
+
+test('Ctrl+Enter again while the next line opens does nothing', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  await saveLine(t);
+  t.handlers.onSave('main/0');
+  await t.flush();
+  assert.deepEqual([t.crowdin.presses.length, jumpedTo(t), t.last().state.openingId], [1, [YES], t.idOf(YES)]);
+});
+
+test('Next Dialogue while Crowdin saves: that conversation opens, not the next line', async () => {
+  const later = other('DIA_KURT_B', ELSEWHERE);
+  const t = setup({ index: fakeIndex([TOPIC, later], [[TOPIC, later]]) });
+  await t.select(FIRST);
+  t.handlers.onType('Nazdar.');
+  t.handlers.onSave('main/0');
+  await t.flush();
+  t.handlers.onNeighbour(1);
+  await t.report(t.idOf(FIRST));
+  await t.timers(50);
+  assert.deepEqual([jumpedTo(t), t.last().view.id, t.crowdin.hold.isHeld], [[ELSEWHERE], 'DIA_KURT_B', false]);
+});
+
+test('the section is closed while Crowdin saves: nothing is opened', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  t.handlers.onType('Nazdar.');
+  t.handlers.onSave('main/0');
+  await t.flush();
+  t.handlers.onVisible(false);
+  await t.report(t.idOf(FIRST));
+  await t.timers();
+  assert.deepEqual([jumpedTo(t), t.crowdin.hold.isHeld], [[], false]);
+});
+
+test('saving locks the box at once: what is typed right after Ctrl+Enter goes nowhere', async () => {
+  const t = setup();
+  await t.select(FIRST);
+  t.handlers.onType('Nazdar.');
+  t.handlers.onSave('main/0'); // no frame has been drawn since
+  assert.deepEqual([t.last().state.editor.isLocked, t.last().state.editor.isBusy, t.last().state.editor.text], [true, true, 'Nazdar.']);
 });
