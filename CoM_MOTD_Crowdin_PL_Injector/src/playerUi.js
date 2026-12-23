@@ -22,6 +22,7 @@
   const CSS = `
     :host { all: initial; display: block; box-sizing: border-box; margin: 2px 0 10px; }
     :host([hidden]) { display: none; }
+    [hidden] { display: none !important; }
     :host {
       --text: #1f2329; --muted: #6b7280; --accent: #2f6fde; --on-accent: #fff; --track: #d5d9e0;
       --btn: #ffffff; --btn-hover: #eef1f5; --border: #dcdfe4; --warn: #9a5b00; --code: #eef1f5;
@@ -64,21 +65,18 @@
     }
     .time { font-variant-numeric: tabular-nums; color: var(--muted); flex: none; white-space: nowrap; }
     .voices { display: flex; align-items: center; gap: 2px; flex: none; }
-    .voices[hidden] { display: none; }
     .voice-step { padding: 0 5px; }
     .who {
       flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500;
     }
     .who.file-only { color: var(--muted); font-weight: 400; }
     .voice-menu { display: flex; flex-wrap: wrap; gap: 4px; }
-    .voice-menu[hidden] { display: none; }
     .voice-menu button { min-width: 30px; }
     .voice-menu button.current { border-color: var(--accent); color: var(--accent); }
     /* Status: an optional heading, the message, numbered steps, the buttons right under them (so an answer sits
        by its question), then smaller notes. A one-line note without a heading stays quiet (muted, or orange). */
     .status { display: flex; flex-direction: column; gap: 3px; max-width: 680px; color: var(--muted); overflow-wrap: anywhere; }
     .status.warn { color: var(--warn); }
-    .status[hidden] { display: none; }
     /* Messages with a heading (the setup, a missing DLC) sit in a faint yellow box so they stand out. */
     .status.callout { align-self: flex-start; margin-top: 2px; padding: 8px 10px; border-radius: 6px;
       background: var(--callout-bg); border: 1px solid var(--callout-border); }
@@ -239,6 +237,8 @@
     let polish = { text: null, state: 'loading' };
     let terms = [];
     let look = null; // the English text's font and colour, copied onto the Polish text
+    let isCompact = false;
+    const showParts = () => { plText.hidden = controls.hidden = isCompact; host.hidden = isCompact && statusLine.hidden; };
 
     function applyLook(ok) {
       const s = plPage.style;
@@ -360,6 +360,7 @@
       setStatus(status) {
         statusLine.replaceChildren();
         statusLine.hidden = !status;
+        showParts();
         if (!status) return;
         statusLine.classList.toggle('warn', status.tone === 'warn');
         const steps = status.steps || [], notes = status.notes || [];
@@ -388,6 +389,13 @@
         // Fine print under the buttons: one note is a plain line, several are bullets.
         if (notes.length === 1) statusLine.append(rich('div', 'notes', notes[0]));
         else if (notes.length) statusLine.append(list('ul', 'notes', notes));
+      },
+
+      /** For Side-by-Side, whose rows have their own players: only the messages, and nothing without one. */
+      setCompact(next) {
+        isCompact = next;
+        voiceMenu.hidden = true;
+        showParts();
       },
 
       setTheme(theme) {

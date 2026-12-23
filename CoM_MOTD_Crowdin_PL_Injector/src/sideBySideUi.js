@@ -32,7 +32,7 @@
     ${LIST} [class^="com-motd-"][hidden] { display: none !important; }
     ${TITLE} > * { user-select: none; position: relative; }
     ${TITLE} > .phrase-left, ${TITLE} > .phrase-right, ${TITLE} > .com-motd-heading { cursor: grab; }
-    ${TITLE} > .com-motd-heading { padding-inline-start: 4px; overflow: hidden; text-overflow: ellipsis; }
+    ${ROW} > .phrase-left { overflow-wrap: anywhere; } /* long keys: the column is narrower than Crowdin's */
     ${TITLE} > [data-dragged] { opacity: .45; }
     ${TITLE} > [data-drop]::before { content: ""; position: absolute; inset-block: -6px; inset-inline-start: 0; width: 2px; background: var(--com-motd-accent); }
     ${TITLE} > [data-drop="after"]::before { inset-inline: auto 0; }
@@ -112,7 +112,8 @@
     }
     writeStyle();
 
-    const playHeading = el('div', 'com-motd-play-heading'), heading = el('div', 'com-motd-heading', 'Polish');
+    const playHeading = el('div', 'com-motd-play-heading'), heading = el('div', 'com-motd-heading');
+    heading.append(el('div', 'mini-container', 'Polish')); // Crowdin's own class for the text of a heading
     const drag = columnDrag.create(doc, {
       items: () => { const nodes = { en: frame.source, pl: heading, cs: frame.translation }; return order.map(id => ({ id, node: nodes[id] })); },
       onDrop(id, before) {
@@ -279,15 +280,19 @@
     }
 
     return {
-      /** @param {object[]|null} rows  from crowdinPage.readRows; null takes everything away */
+      /**
+       * @param {object[]|null} rows  from crowdinPage.readRows; null takes everything away
+       * @returns {boolean} whether the rows are drawn
+       */
       update(rows) {
         const next = rows && crowdinPage.readListFrame(doc);
-        if (!next) { clear(); return; }
+        if (!next) { clear(); return false; }
         useFrame(next);
         const now = new Map(rows.map(r => [r.id, r]));
         for (const record of [...records.values()]) if (!now.has(record.id) || now.get(record.id).node !== record.node) drop(record);
         for (const id of [...states.keys()]) if (!now.has(id)) states.delete(id);
         for (const row of now.values()) place(records.get(row.id) || add(row), row);
+        return true;
       },
 
       /**

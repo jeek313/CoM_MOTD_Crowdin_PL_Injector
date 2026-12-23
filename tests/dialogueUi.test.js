@@ -397,10 +397,10 @@ test('playing: the button, the pause sign and the progress', () => {
 
 test('Polish is asked for rows that come into view, once, and only while it is shown', () => {
   const { doc, ui, rowOf, press, calls } = setup();
-  const rows = [line(1, { pl: undefined }), line(2, { pl: undefined }), line(3), line(4, { id: null, pl: null }), choice(0, { pl: undefined })];
+  const rows = [line(1, { pl: undefined }), line(2, { pl: undefined }), line(3), line(4, { id: null, pl: null }), group(), choice(0, { pl: undefined })];
   ui.render(viewOf(rows), {});
   const appear = (...ids) => doc.appear(el => ids.includes(el.dataset.row));
-  appear('main/1', 'main/3', 'main/4', 'm0.0');
+  appear('main/1', 'main/3', 'main/4', 'm0', 'm0.0'); // m0: a heading, which has no string
   appear('main/1');
   assert.deepEqual(calls, [['onRowsShown', ['1', 'c0']]]);
   assert.equal(rowOf('main/1').querySelector('[lang="pl"]').textContent, '…');

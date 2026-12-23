@@ -6,6 +6,7 @@
   'use strict';
   const NS = (root.CoMPL = root.CoMPL || {});
   const { T, F, OP } = NS.scriptFile || require('./scriptFile.js');
+  const sharedLines = NS.sharedLines || require('./sharedLines.js');
 
   const MAX_LISTED = 6;
   // Voice constants end in a style when one actor has several voices (VOICE_ADAM_ZEJMO_BADASS).
@@ -21,7 +22,7 @@
   }
 
   function emptyMap() {
-    return { speakerOf: () => null, charactersWithVoice: () => [], actorOfVoice: () => null, personAt: () => null, voiceAt: () => null, lines: 0 };
+    return { speakerOf: () => null, isSpoken: () => false, charactersWithVoice: () => [], actorOfVoice: () => null, personAt: () => null, voiceAt: () => null, lines: 0 };
   }
 
   /**
@@ -193,6 +194,8 @@
 
     return {
       speakerOf: wavName => lines.get(String(wavName || '').trim().toUpperCase()) || null,
+      /** Whether the scripts say the line with this key, or it is one that many characters share. */
+      isSpoken: key => lines.has(`${String(key || '').trim().toUpperCase()}.WAV`) || !!sharedLines.parse(key),
       charactersWithVoice: voice => (byVoice.get(voice) || []).slice(),
       actorOfVoice: voice => actors.get(voice) || null,
       personAt: person,

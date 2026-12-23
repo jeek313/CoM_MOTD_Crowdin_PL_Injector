@@ -436,7 +436,7 @@
         if (isOpening) node.setAttribute('aria-busy', 'true');
         now.set(row.rowId, { node, look });
         if (rows.childNodes[i] !== node) rows.insertBefore(node, rows.childNodes[i] || null);
-        const needsPolish = settings.langs.pl && !!row.id && row.pl === undefined;
+        const needsPolish = settings.langs.pl && !!row.id && 'pl' in row && row.pl === undefined; // headings have an ID of their own, but no texts
         if (needsPolish && !polishOf.has(node) && !(known && known.node === node)) { polishOf.set(node, row.id); observer.observe(node); }
       });
       while (rows.childNodes.length > next.length) rows.childNodes[next.length].remove();

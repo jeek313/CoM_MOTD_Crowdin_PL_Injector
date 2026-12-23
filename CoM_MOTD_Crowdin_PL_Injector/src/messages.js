@@ -123,13 +123,19 @@
     jumpFailed: url => ({ message: "Couldn't open this line.", tone: 'warn', link: { href: url, label: 'Open it in a new tab' } }),
   };
 
+  // The play button's tooltips in Side-by-Side.
+  const sideBySide = { PLAY: 'Play the Polish recording', PAUSE: 'Pause', NO_RECORDING: 'No recording', SETUP: 'Complete the setup first: select a line to see how' };
+
+  /** Whether a key is most likely a spoken line's. For when the scripts haven't been read. */
+  const looksSpoken = key => /_\d+_\d+$|^SVM_/i.test(String(key || '').trim());
+
   /** The entry recorded by the last chosen voice if there is one, else the first. */
   function chooseEntry(entries, lastVoice) {
     if (!entries || !entries.length) return null;
     return entries.find(e => e.voice != null && e.voice === lastVoice) || entries[0];
   }
 
-  const api = { DLC_URL, POLISH_UNAVAILABLE, status, dialogue, chooseEntry };
+  const api = { DLC_URL, POLISH_UNAVAILABLE, status, dialogue, sideBySide, looksSpoken, chooseEntry };
   NS.messages = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);

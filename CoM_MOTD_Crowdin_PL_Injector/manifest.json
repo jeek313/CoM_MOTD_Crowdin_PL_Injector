@@ -39,7 +39,9 @@
         "src/playerUi.js",
         "src/sideBySideUi.js",
         "src/dialogueUi.js",
+        "src/linePlayer.js",
         "src/dialogue.js",
+        "src/sideBySide.js",
         "src/main.js"
       ],
       "run_at": "document_idle"

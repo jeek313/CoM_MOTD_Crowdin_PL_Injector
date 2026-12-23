@@ -39,6 +39,12 @@ test('a "self" line outside any dialog has no speaker', async () => {
   assert.equal(map.speakerOf('DIA_UNKNOWN_03_01.WAV'), null);
 });
 
+test('isSpoken: the scripts say this line, whoever says it, or it is one that many characters share', async () => {
+  const map = await analyzeScenario();
+  assert.deepEqual(['DIA_Fredrik_ArmourBuy_15_01', 'DIA_NOBODY_ORPHAN_03_01', 'SVM_15_WEATHER'].map(map.isSpoken), [true, true, true]);
+  assert.deepEqual(['DIA_FREDRIK_HELLO_CHOICE', 'NPCNAME_KURT', 'DIA_UNKNOWN_03_01', null].map(map.isSpoken), [false, false, false, false]);
+});
+
 test('charactersWithVoice lists each name once, in script order', async () => {
   const map = await analyzeScenario();
   assert.deepEqual(map.charactersWithVoice(18), ['Albyn', 'Měšťan']);

@@ -8,6 +8,7 @@
   const crowdinStrings = NS.crowdinStrings || require('./crowdinStrings.js');
   const dialogueView = NS.dialogueView || require('./dialogueView.js');
   const wordCount = NS.wordCount || require('./wordCount.js');
+  const linePlayer = NS.linePlayer || require('./linePlayer.js');
 
   const LOG = '[CoM_MOTD_Crowdin_PL_Injector]';
   const SAVED_AFTER_MS = 1500; // Crowdin moves to the next string before the last one is saved
@@ -42,15 +43,15 @@
     let problem = null;        // a jump or a recording that failed
     let opening = null;        // ID of the string a click is opening
     let deferred = null;       // a string Crowdin selected on the way there
-    let playing = null;        // {key, voice, isLoaded}
-    let isDrawing = false, isTicking = false;
-    const showGuard = util.createLatestGuard(), playGuard = util.createLatestGuard(), neighbourGuard = util.createLatestGuard();
+    let isDrawing = false;
+    const showGuard = util.createLatestGuard(), neighbourGuard = util.createLatestGuard();
     const polish = new Map();  // string's ID -> text, null when there is none
     const asked = new Set();   // IDs whose Polish is on its way
     const missing = new Set(); // IDs whose Polish failed, or was dropped when the section closed: asked for again when the user goes on
     const byText = new Map();  // Czech text -> the choices in Crowdin that have it
 
     const ui = createUi({ onLine, onPlay: onPlayLine, onToggle, onToggleAll, onPlace, onNeighbour, onVisible, onRowsShown: ids => ids.forEach(askPolish), onAction: onUiAction });
+    const player = linePlayer.create({ engine, loadAudio, onPlay, frame, onChange: drawSoon, onProgress: ui.setProgress });
     const jump = createJump(url => { problem = messages.dialogue.jumpFailed(url); });
 
     // ---- reading a conversation ----
@@ -129,7 +130,7 @@
       ui.render(view, {
         progress: progressOf(open || {}),
         neighbours: neighbours && { previous: buttonOf(neighbours.previous), next: buttonOf(neighbours.next) },
-        playingKey: engine.playing && playing ? playing.key : null, canPlay: hasRecording, openingId: opening,
+        playingKey: player.isPlaying ? player.id : null, canPlay: hasRecording, openingId: opening,
         notice: problem || (open && open.failure ? failureNotice(open.failure) : null) || notice,
       });
       if (view) view.needPolish.forEach(askPolish);
@@ -230,7 +231,7 @@
     // ---- which conversation ----
 
     function enter(status, places, at) {
-      stop();
+      player.stop();
       forgetMissing();
       const siblings = index.siblings(places[at]);
       const sideOf = place => place && { place, conversation: index.conversation(place), fileId: null, isComplete: false };
@@ -261,7 +262,7 @@
       } else if (status === 'unplaced') {
         placeByText();
       } else {
-        stop();
+        player.stop();
         open = { status, places, at: 0, conversation: null, toggled: new Map(), isLoaded: true };
         draw();
       }
@@ -270,7 +271,7 @@
     /** A choice whose key says nothing: finds the conversation that offers the same words. */
     async function placeByText() {
       const token = showGuard.next(), { key, stringId } = current;
-      stop();
+      player.stop();
       const looking = open = { status: 'unplaced', places: [], at: 0, conversation: null, toggled: new Map(), isLoaded: false, isLooking: true };
       draw();
       try {
@@ -295,7 +296,7 @@
       if (!visible) {
         showGuard.next();
         strings.cancel();
-        if (playing && !playing.isLoaded) stop(); else engine.pause();
+        player.rest();
         return;
       }
       show(isChangedWhileHidden); // what was loaded before may have been edited since
@@ -365,44 +366,12 @@
 
     // ---- playing ----
 
-    function stop() {
-      playGuard.next();
-      if (playing) { playing = null; engine.unload(); }
-    }
-
     async function onPlayLine(key, voice) {
-      if (playing && playing.isLoaded && playing.key === key && playing.voice === voice) {
-        if (engine.playing) engine.pause(); else { onPlay(); engine.play(); }
-        return;
-      }
-      stop();
-      const token = playGuard.next(), line = playing = { key, voice, isLoaded: false };
       problem = null;
-      try {
-        const decoded = await loadAudio(key, voice);
-        if (!playGuard.isCurrent(token) || !decoded) return;
-        line.isLoaded = true;
-        onPlay();
-        engine.load(decoded);
-        engine.play();
-      } catch (err) {
-        if (!playGuard.isCurrent(token)) return;
-        console.warn(LOG, `could not play ${key}`, err);
-        problem = err && err.code === 'stale' ? messages.status.stale() : messages.status.playError(key, err);
-      }
+      const failure = await player.toggle(key, voice);
+      if (failure) problem = failure;
       drawSoon();
     }
-
-    function tick() {
-      isTicking = engine.playing;
-      if (!isTicking) return;
-      ui.setProgress(engine.position / engine.duration);
-      frame(tick);
-    }
-    engine.onChange(() => {
-      drawSoon();
-      if (engine.playing && !isTicking) { isTicking = true; frame(tick); }
-    });
 
     // ---- the editor ----
 
@@ -426,13 +395,13 @@
       },
       setIndex(next) {
         index = next;
-        stop();
+        player.stop();
         open = null;
         if (isVisible) show();
       },
       /** @param {object|null} next  what to show while there is no index, in the player's status format */
       setNotice(next) { notice = next; draw(); },
-      pause: () => engine.pause(),
+      pause: () => player.pause(),
     };
   }
 

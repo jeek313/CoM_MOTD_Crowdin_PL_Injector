@@ -60,6 +60,9 @@ test('update() again adds nothing twice, and puts back what Crowdin removed', ()
 
 test('update(null) takes everything away', () => {
   const t = setup();
+  assert.deepEqual([t.ui.update(crowdinPage.readRows(t.doc)), t.ui.update(null)], [true, false]); // whether the rows are drawn
+  t.update();
+  for (const id of ['11', '12']) t.ui.setRow(id, state());
   const isOurs = el => /com-motd/.test(`${el.className} ${el.id} ${Object.keys(el.attributes).join(' ')}`);
   const ours = () => t.doc.documentElement.querySelectorAll('*').filter(isOurs);
   assert.ok(ours().length > 5);
@@ -162,6 +165,7 @@ test('the headings have "Polish", and dragging one sets the order for list and h
   assert.deepEqual(columns(t.title), ['com-motd-play-heading', 'phrase-left', 'phrase-right', 'com-motd-heading']);
   assert.equal(t.title.querySelector('.com-motd-heading').textContent, 'Polish');
   assert.equal(t.scroller.hasAttribute('data-com-motd-side-by-side'), true);
+  assert.equal(t.title.querySelector('.com-motd-heading').children[0].className, 'mini-container'); // looks like the others
   drag(t, 'cs', 20);
   assert.deepEqual(orderIn(t.scroller), ['cs', 'en', 'pl']);
   assert.deepEqual(columns(t.title), ['com-motd-play-heading', 'phrase-left', 'phrase-right', 'com-motd-heading']); // nothing of Crowdin's moves in the page

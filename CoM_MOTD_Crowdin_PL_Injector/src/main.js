@@ -3,7 +3,7 @@
   'use strict';
   const NS = root.CoMPL;
   const { util, gameFolder, voiceIndex, audio, crowdinRequests, polishText, playback, crowdinPage, playerUi, messages, speakers, scriptFile, dialogueIndex, triggerNotes,
-    crowdinStrings, characterNames, lineJump, dialogueUi, dialogue } = NS;
+    crowdinStrings, characterNames, lineJump, dialogueUi, dialogue, sideBySideUi, sideBySide } = NS;
   const doc = root.document;
   const LOG = '[CoM_MOTD_Crowdin_PL_Injector]';
   const LAST_VOICE_KEY = 'CoM_MOTD_PL.lastVoice';
@@ -44,11 +44,23 @@
 
   const ui = playerUi.createPlayerUi(doc, { onToggle, onSeek, onVoiceStep, onVoicePick, onAction });
 
-  // For names and for Side-by-Side. The section has its own, which drops its requests when the section closes.
+  // For names. The section has its own, which drops its requests when the section closes.
   const lookups = crowdinStrings.create({ fetchFn, cookieFn, polish });
   const names = characterNames.create({ strings: lookups });
 
+  const nextFrame = fn => root.requestAnimationFrame(fn);
+  let isCompact = false;     // Side-by-Side's rows have their own players: this one only shows messages
+  let compactSeen = false;   // what it was when the current string was last loaded
+
   const section = createSection();
+  let rowPlayer = createRowPlayer();
+
+  /** A line's recording, decoded; null when there is none. */
+  async function loadAudio(key, voice) {
+    const found = index ? index.resolve(key) : [];
+    const entry = found.find(e => e.voice === voice) || messages.chooseEntry(found, readLastVoice());
+    return entry ? audio.decodeAudio(await voiceIndex.readEntry(entry)) : null;
+  }
 
   // ---------- the Dialogue section ----------
 
@@ -65,14 +77,10 @@
         names,
         engine: playback.createPlaybackEngine(),
         hasRecording: key => !!index && index.resolve(key).length > 0,
-        loadAudio: async (key, voice) => {
-          const found = index ? index.resolve(key) : [];
-          const entry = found.find(e => e.voice === voice) || messages.chooseEntry(found, readLastVoice());
-          return entry ? audio.decodeAudio(await voiceIndex.readEntry(entry)) : null;
-        },
-        onPlay: () => engine.pause(),
+        loadAudio,
+        onPlay: () => { engine.pause(); if (rowPlayer) rowPlayer.pause(); },
         onAction,
-        frame: fn => root.requestAnimationFrame(fn),
+        frame: nextFrame,
         wait,
       });
     } catch (err) {
@@ -88,6 +96,62 @@
   }
 
   const setDialogue = (read, notice) => withSection(s => { s.setNotice(notice); s.setIndex(read); });
+
+  // ---------- the player in Side-by-Side's rows ----------
+
+  /** Or null if it can't be made: then the player under the selected line stays, as in the other view. */
+  function createRowPlayer() {
+    try {
+      return sideBySide.create({
+        createUi: handlers => sideBySideUi.create(doc, handlers),
+        polishOf: id => polish.get(id),
+        names,
+        engine: playback.createPlaybackEngine(),
+        resolve: key => (index ? index.resolve(key) : []),
+        isSpoken: key => !!speakerMap && speakerMap.isSpoken(key),
+        speakerOf: key => (speakerMap ? speakerMap.speakerOf(`${key}.WAV`) : null),
+        voiceTitle: voice => speakers.voiceTitle(voice, speakerMap),
+        loadAudio,
+        lastVoice: readLastVoice,
+        saveVoice: saveLastVoice,
+        termsIn: crowdinPage.termsIn,
+        onPlay: () => { engine.pause(); withSection(s => s.pause()); },
+        frame: nextFrame,
+      });
+    } catch (err) {
+      console.warn(LOG, 'the player in Side-by-Side is not available', err);
+      return null;
+    }
+  }
+
+  /** If it fails, it is taken away until the page is loaded again, and the usual player takes over. */
+  function withRowPlayer(fn) {
+    if (!rowPlayer) return;
+    try { fn(rowPlayer); } catch (err) {
+      console.warn(LOG, 'the player in Side-by-Side failed', err);
+      const failed = rowPlayer;
+      rowPlayer = null;
+      try { failed.sync(null); } catch (_) { /* the usual player works anyway */ }
+    }
+  }
+
+  let listLook = '';         // the list's background and the English text's look last passed on
+  function syncRowPlayer() {
+    withRowPlayer(p => {
+      const rows = crowdinPage.readRows(doc);
+      p.sync(rows);
+      if (!p.active) { listLook = ''; return; }
+      const color = backgroundOf(rows[0].node), look = util.textStyle(root.getComputedStyle(rows[0].sourceText)), seen = JSON.stringify([color, look]);
+      if (seen === listLook) return;
+      listLook = seen;
+      p.ui.setTheme(util.isDarkColor(color) ? 'dark' : 'light');
+      p.ui.setTextStyle(look);
+    });
+    const next = !!rowPlayer && rowPlayer.active;
+    if (next !== isCompact) { isCompact = next; ui.setCompact(next); }
+  }
+
+  const setVoicesReady = () => withRowPlayer(p => p.setReady(!!index));
 
   // ---------- status ----------
 
@@ -137,6 +201,7 @@
     partialDlc = evaluation.state === 'dlc-partial';
     if (evaluation.state !== 'ready' && evaluation.state !== 'dlc-partial') {
       index = null;
+      setVoicesReady();
       setFolderStatus(messages.status.forEvaluation(evaluation));
       setDialogue(null, messages.dialogue.setup());
       onStringChanged();
@@ -145,6 +210,7 @@
     const built = await voiceIndex.buildVoiceIndex(evaluation.archives);
     if (!folderGuard.isCurrent(token)) return false;
     index = built;
+    setVoicesReady();
     console.info(LOG, `indexed ${built.size} sounds from ${evaluation.archives.length} archives`);
     setFolderStatus(messages.status.forEvaluation(evaluation));
     onStringChanged();
@@ -167,6 +233,7 @@
       speakerMap = people;
       console.info(LOG, `speakers known for ${people.lines} lines (${Date.now() - t0} ms)`);
       if (currentEntry) showLine(currentEntry);
+      setVoicesReady();
 
       step = 'conversations';
       t0 = Date.now();
@@ -288,6 +355,11 @@
     render();
 
     const { key, stringId } = current;
+    compactSeen = isCompact;
+    if (isCompact) {
+      if (index && messages.looksSpoken(key) && !index.resolve(key).length) setLineStatus(messages.status.noLine(key, { partial: partialDlc }));
+      return;
+    }
     ui.setPolish(null, 'loading');
     polish.get(stringId, { isUrgent: true }).catch(() => null).then(found => {
       if (!polishGuard.isCurrent(polishToken)) return;
@@ -356,7 +428,7 @@
   }
   engine.onChange(() => {
     ui.setPlaying(engine.playing);
-    if (engine.playing) withSection(s => s.pause());
+    if (engine.playing) { withSection(s => s.pause()); withRowPlayer(p => p.pause()); }
     ui.setTime(engine.position, engine.duration);
     if (engine.playing && !raf) raf = root.requestAnimationFrame(tick);
   });
@@ -374,6 +446,7 @@
 
   function sync() {
     withSection(syncSection);
+    syncRowPlayer();
     const cur = crowdinPage.readCurrentString(doc);
     const anchor = cur && crowdinPage.findAnchor(doc, cur.view);
     if (!anchor) {
@@ -387,6 +460,9 @@
       current = { key: cur.key, stringId: cur.stringId };
       onStringChanged();
       withSection(s => s.setString(current));
+      withRowPlayer(p => p.retry());
+    } else if (isCompact !== compactSeen) {
+      onStringChanged(); // the other view needs what this one didn't
     }
     // Crowdin marks glossary terms once its glossary has loaded, often after the string shows.
     const terms = crowdinPage.readSourceTerms(doc);
@@ -398,7 +474,7 @@
     const lookKey = JSON.stringify(look);
     if (lookKey !== lookSeen) { lookSeen = lookKey; ui.setTextStyle(look); }
     // The Polish text starts where the English text starts.
-    if (src && ui.host.isConnected) {
+    if (src && ui.host.isConnected && !isCompact) {
       const text = src.querySelector('.singular') || src;
       const left = text.getBoundingClientRect().left + (parseFloat(root.getComputedStyle(text).paddingLeft) || 0);
       const indent = Math.round(left - ui.host.getBoundingClientRect().left);
