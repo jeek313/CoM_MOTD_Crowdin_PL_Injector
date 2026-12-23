@@ -70,3 +70,20 @@ test('formatSize: GB with one decimal, MB whole', () => {
   assert.equal(util.formatSize(1_073_741_824), '1.0 GB');
   assert.equal(util.formatSize(10), '1 MB');
 });
+
+// Long work is split so that the page can react in between.
+test('createPacer: says when a slice is long, and measures the longest', async () => {
+  let t = 0, turns = 0;
+  const pace = util.createPacer({ sliceMs: 10, now: () => t, yieldFn: async () => { turns++; t += 100; } });
+  t = 9;
+  assert.equal(pace.isLong(), false);
+  t = 12;
+  assert.equal(pace.isLong(), true);
+  await pace.pause();
+  assert.equal(turns, 1);
+  assert.equal(pace.isLong(), false); // the time while paused doesn't count
+  t += 7;
+  assert.equal(pace.longestSliceMs(), 12);
+  t += 13;
+  assert.equal(pace.longestSliceMs(), 20); // the slice still running counts too
+});

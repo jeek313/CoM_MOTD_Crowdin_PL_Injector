@@ -75,8 +75,8 @@ function makeOu(entries) {
   return Uint8Array.from(out);
 }
 
-test('subtitles: the text and the line name of each entry', () => {
-  const m = scriptFile.parseSubtitles(makeOu([
+test('subtitles: the text and the line name of each entry', async () => {
+  const m = await scriptFile.parseSubtitles(makeOu([
     ['Říkám ti to.', 'DIA_X_15_01.WAV'],
     ['Věc [vážná] zCEventMessage', 'Dia_Y_03_02.wav'],
   ]).buffer, 'windows-1250');
@@ -85,11 +85,19 @@ test('subtitles: the text and the line name of each entry', () => {
   assert.equal(m.get('DIA_Y_03_02'), 'Věc [vážná] zCEventMessage');
 });
 
-test('subtitles: a file cut off in the middle keeps what came before', () => {
+test('subtitles: a file cut off in the middle keeps what came before', async () => {
   const whole = makeOu([['Jedna.', 'DIA_X_15_01.WAV'], ['Druhá.', 'DIA_X_15_02.WAV']]);
-  const m = scriptFile.parseSubtitles(whole.slice(0, whole.length - 25).buffer, 'windows-1250');
+  const m = await scriptFile.parseSubtitles(whole.slice(0, whole.length - 25).buffer, 'windows-1250');
   assert.equal(m.get('DIA_X_15_01'), 'Jedna.');
-  assert.equal(scriptFile.parseSubtitles(new ArrayBuffer(0)).size, 0);
+  assert.equal((await scriptFile.parseSubtitles(new ArrayBuffer(0))).size, 0);
+});
+
+test('subtitles: reading a long file gives the page a turn now and then', async () => {
+  let t = 0, turns = 0;
+  const entries = Array.from({ length: 40 }, (_, i) => [`Věta ${i}.`, `DIA_X_15_${10 + i}.WAV`]);
+  const m = await scriptFile.parseSubtitles(makeOu(entries).buffer, 'windows-1250', { sliceMs: 10, now: () => t++, yieldFn: async () => { turns++; } });
+  assert.equal(m.size, 40);
+  assert.ok(turns >= 3, `${turns} turns`);
 });
 
 test('scriptArchives picks the KM_Scripts archives, language-specific ones first', () => {

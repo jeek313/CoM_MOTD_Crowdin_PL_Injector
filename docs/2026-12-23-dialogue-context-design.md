@@ -107,7 +107,8 @@ Measured on the installed Steam version and the live project, 22–23 December 2
 - 86% of the lines belong to conversations the game can start. About 3,400 look unused by the rule above. About 1,900 are cutscenes, routines, events and object use.
 - Size of one topic with all its branches: half have up to 2 lines, 90% up to 11, 99% up to 34, the largest 131.
 - 1,366 of the 8,583 topics contain lines that replace each other.
-- 8,242 conditions decide what is said or offered in conversations. The rules below put 4,428 of them (54%) in words: 2,312 of the 4,809 that decide a line, and 2,116 of the 3,433 that only decide a choice. Most of the rest are counters and flags set outside conversations.
+- About 10,000 conditions decide what is said or offered, scenes outside conversations included. The rules below put about 4,800 of them (48%) in words. Most of the rest are counters and flags set outside conversations.
+- As built, measured in Chromium on a page of its own: reading the scripts takes 0.1 s and the speakers 0.5 s, as before. The conversations then take about 3 s in the background, never more than 50 ms at a time. In Node the index keeps about 70 MB, the scripts themselves included. The slowest conversation in the game takes about 60 ms to read, nearly all others under 10 ms.
 - `OU.BIN` (18.6 MB, same archive) holds the Czech text of every spoken line. Reading it takes about 0.1 s in Node.
 - The prototype needed 1.2 s and about 740 MB in Node to analyze everything at once. That is too much for a page. Today's parser alone runs for about 0.25 s without a break.
 
@@ -222,7 +223,8 @@ They were written from the scripts and the Czech lines, not from playing the gam
 | The last small-talk answer given | "a different answer each time", once for the group |
 
 - The opposite of "after" is "before". For a flag, "before" is used only when the place always sets it.
-- Conditions joined with "and" / "or" are shown only if every part can be put in words. Part of a condition would mislead.
+- A flag that is later reset, or that takes several values, shows "after" only. "Before" could be false then.
+- Conditions joined with "and" / "or" are shown only if every part can be put in words. Part of a condition would mislead. "And" mixed with "or" isn't shown either, because a reader couldn't tell which parts belong together.
 - Topic and choice texts are Crowdin's current Czech ones when they are loaded, otherwise the game's.
 - Items, quests and characters have the game's Czech names.
 

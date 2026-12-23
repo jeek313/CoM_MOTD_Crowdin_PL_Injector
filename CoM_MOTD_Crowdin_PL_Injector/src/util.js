@@ -70,7 +70,25 @@
     return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
   }
 
-  const api = { createLatestGuard, debounce, formatTime, formatSize, isDarkColor, textStyle, markup };
+  /**
+   * Splits long work so that the page stays responsive: `if (pace.isLong()) await pace.pause();`
+   * @param {{sliceMs?: number, now?: () => number, yieldFn?: () => Promise<void>}} [opts]
+   */
+  function createPacer({ sliceMs = 15, now = () => performance.now(), yieldFn = () => new Promise(r => setTimeout(r, 0)) } = {}) {
+    let start = now(), longest = 0;
+    const longestSliceMs = () => Math.max(longest, now() - start);
+    return {
+      isLong: () => now() - start >= sliceMs,
+      async pause() {
+        longest = longestSliceMs();
+        await yieldFn();
+        start = now();
+      },
+      longestSliceMs,
+    };
+  }
+
+  const api = { createLatestGuard, createPacer, debounce, formatTime, formatSize, isDarkColor, textStyle, markup };
   NS.util = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);

@@ -4,6 +4,7 @@
 (function (root) {
   'use strict';
   const NS = (root.CoMPL = root.CoMPL || {});
+  const util = NS.util || require('./util.js');
   const vdf = NS.vdf || require('./vdf.js');
 
   const T = { FLOAT: 1, INT: 2, STRING: 3, CLASS: 4, FUNC: 5, PROTOTYPE: 6, INSTANCE: 7 };
@@ -176,7 +177,8 @@
    * sound's file name.
    * @returns {Map<string, string>} upper-case line key (no .WAV) -> subtitle
    */
-  function parseSubtitles(buf, encoding = 'windows-1252') {
+  async function parseSubtitles(buf, encoding = 'windows-1252', opts = {}) {
+    const pace = util.createPacer(opts);
     const bytes = new Uint8Array(buf);
     const text = new TextDecoder(encoding);
     const out = new Map();
@@ -184,6 +186,7 @@
     let p = 0;
     while ((p = bytes.indexOf(EVENT[0], p)) >= 0) {
       if (!isEvent(p)) { p++; continue; }
+      if (pace.isLong()) await pace.pause();
       let q = bytes.indexOf(0x5d, p) + 1; // past the "]" of the object's header
       if (!q) break;
       const texts = [];

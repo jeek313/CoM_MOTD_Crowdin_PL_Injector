@@ -4,6 +4,7 @@
   'use strict';
   const NS = (root.CoMPL = root.CoMPL || {});
   const { T, F, OP } = NS.scriptFile || require('./scriptFile.js');
+  const util = NS.util || require('./util.js');
   const conditionText = NS.conditionText || require('./conditionText.js');
 
   /**
@@ -385,7 +386,7 @@
    * Reads what is needed to find any string's conversation.
    * @param {object} script   from scriptFile.parse
    * @param {object} people   from speakers.analyze
-   * @param {{notes: object, subtitles?: Map<string, string>, sliceMs?: number}} opts
+   * @param {{notes: object, subtitles?: Map<string, string>}} opts  and those of util.createPacer
    */
   async function build(script, people, opts) {
     // Two functions, so that nothing collected along the way (such as the subtitles) stays in memory.
@@ -394,16 +395,8 @@
 
   /** Reads all scripts, in short slices so that the page stays responsive. */
   async function collect(script, opts) {
-    const { notes, subtitles = null, sliceMs = 30 } = opts;
-    const now = opts.now || (() => performance.now());
-    const yieldFn = opts.yieldFn || (() => new Promise(r => setTimeout(r, 0)));
-    let sliceStart = now(), longestSliceMs = 0;
-    const isLong = () => now() - sliceStart >= sliceMs;
-    const pause = async () => {
-      longestSliceMs = Math.max(longestSliceMs, now() - sliceStart);
-      await yieldFn();
-      sliceStart = now();
-    };
+    const { notes, subtitles = null } = opts;
+    const { isLong, pause, longestSliceMs } = util.createPacer(opts);
 
     const id = script.indexOf;
     const [AI_OUTPUT, ADD_CHOICE, CLEAR, STOP] = ['AI_OUTPUT', 'INFO_ADDCHOICE', 'INFO_CLEARCHOICES', 'AI_STOPPROCESSINFOS'].map(id);
@@ -542,12 +535,17 @@
     // 5. Functions that say or show something through the ones they call.
     const viaCalls = { say: new Uint8Array(script.count), any: new Uint8Array(script.count) };
     const callers = new Map();
-    for (const [fn, list] of calls) for (const f of list) { if (!callers.has(f)) callers.set(f, []); callers.get(f).push(fn); }
+    for (const [fn, list] of calls) {
+      if (isLong()) await pause();
+      for (const f of list) { if (!callers.has(f)) callers.set(f, []); callers.get(f).push(fn); }
+    }
     for (const [reached, bit] of [[viaCalls.say, SAYS], [viaCalls.any, SHOWS]]) {
       const next = [];
       for (let fn = 0; fn < script.count; fn++) if (kinds[fn] & bit) { reached[fn] = 1; next.push(fn); }
-      while (next.length) for (const f of callers.get(next.pop()) || []) if (!reached[f]) { reached[f] = 1; next.push(f); }
-      if (isLong()) await pause();
+      while (next.length) {
+        if (isLong()) await pause();
+        for (const f of callers.get(next.pop()) || []) if (!reached[f]) { reached[f] = 1; next.push(f); }
+      }
     }
 
     // 6. The names a choice's string can have, and Marvin's line with the same text in the game.
@@ -581,13 +579,16 @@
     }
     // For conversations read later: the first answer of each function that can follow a choice.
     const firstAnswer = new Map();
-    for (const fn of new Set([...choices.map(c => c.fn), ...topicsOfFn.keys()])) { const [key] = answersOf(fn); if (key) firstAnswer.set(fn, key); }
-    longestSliceMs = Math.max(longestSliceMs, now() - sliceStart);
-
+    for (const fn of new Set([...choices.map(c => c.fn), ...topicsOfFn.keys()])) {
+      if (isLong()) await pause();
+      const [key] = answersOf(fn);
+      if (key) firstAnswer.set(fn, key);
+    }
+    await pause(); // before createIndex
     return {
       topics, topicsOfFn, saidIn, choices, namedIn, sameLine, firstAnswer, kinds, viaCalls, parents,
       writesTo, writes: Int32Array.from(writes),
-      stats: { topics: topics.size, lines: saidIn.size, longestSliceMs },
+      stats: { topics: topics.size, lines: saidIn.size, longestSliceMs: longestSliceMs() },
     };
   }
 

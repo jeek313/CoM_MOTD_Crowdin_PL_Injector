@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const NS = root.CoMPL;
-  const { util, gameFolder, voiceIndex, audio, polishText, playback, crowdinPage, playerUi, messages, speakers, scriptFile } = NS;
+  const { util, gameFolder, voiceIndex, audio, polishText, playback, crowdinPage, playerUi, messages, speakers, scriptFile, dialogueIndex, triggerNotes } = NS;
   const doc = root.document;
   const LOG = '[CoM_MOTD_Crowdin_PL_Injector]';
   const LAST_VOICE_KEY = 'CoM_MOTD_PL.lastVoice';
@@ -27,6 +27,7 @@
   let copyQueue = Promise.resolve(); // copy saves and clears, one at a time
   let index = null;          // voice index, once the archives are read
   let speakerMap = null;     // who speaks which line, once the game scripts are read
+  let dialogueIdx = null;    // the conversations, once the game scripts are read
   let folderStatus = null;   // about the game files (shown when there's nothing more specific)
   let lineStatus = null;     // about the current string's audio
   let current = { key: null, stringId: null };
@@ -83,6 +84,7 @@
     const evaluation = await gameFolder.evaluateArchives(candidates);
     if (!folderGuard.isCurrent(token)) return false;
     speakerMap = null;
+    dialogueIdx = null;
     partialDlc = evaluation.state === 'dlc-partial';
     if (evaluation.state !== 'ready' && evaluation.state !== 'dlc-partial') {
       index = null;
@@ -96,21 +98,36 @@
     console.info(LOG, `indexed ${built.size} sounds from ${evaluation.archives.length} archives`);
     setFolderStatus(messages.status.forEvaluation(evaluation));
     onStringChanged();
-    loadSpeakers(candidates, token);
+    loadScripts(candidates, token);
     return true;
   }
 
-  /** Reads who speaks which line from the game scripts, in the background (playback doesn't wait). */
-  function loadSpeakers(candidates, token) {
+  /** Reads the speakers, then the conversations, from the game scripts, in the background (playback doesn't wait). */
+  async function loadScripts(candidates, token) {
     const archives = scriptFile.scriptArchives(candidates);
     if (!archives.length) return;
-    const t0 = Date.now();
-    scriptFile.load(archives).then(found => found && speakers.analyze(found.script)).then(map => {
-      if (!map || !folderGuard.isCurrent(token)) return;
-      speakerMap = map;
-      console.info(LOG, `speakers known for ${map.lines} lines (${Date.now() - t0} ms)`);
+    let step = 'speakers';
+    try {
+      let t0 = Date.now();
+      const found = await scriptFile.load(archives);
+      if (!found) return;
+      const { script, subtitles } = found;
+      const people = await speakers.analyze(script);
+      if (!folderGuard.isCurrent(token)) return;
+      speakerMap = people;
+      console.info(LOG, `speakers known for ${people.lines} lines (${Date.now() - t0} ms)`);
       if (currentEntry) showLine(currentEntry);
-    }).catch(err => console.warn(LOG, 'reading speakers failed', err));
+
+      step = 'conversations';
+      t0 = Date.now();
+      const read = await dialogueIndex.build(script, people, { notes: triggerNotes, subtitles: await subtitles() });
+      if (!folderGuard.isCurrent(token)) return;
+      dialogueIdx = read;
+      const { topics, longestSliceMs } = read.stats;
+      console.info(LOG, `dialogue index: ${topics} topics (${Date.now() - t0} ms, longest slice ${Math.round(longestSliceMs)} ms)`);
+    } catch (err) {
+      console.warn(LOG, `reading the ${step} failed`, err);
+    }
   }
 
   /** The row for an entry: file, voices (each with its characters on hover) and who speaks. */
