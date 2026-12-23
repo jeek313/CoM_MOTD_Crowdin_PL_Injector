@@ -47,7 +47,7 @@ A new **Dialogue** section in Crowdin's right panel shows the conversation aroun
 ### Choices
 
 - Every choice is drawn the same way: arrow icon, "Choice" chip, no speaker name, no play button.
-- Where there are several choices, each one's branch can be opened and closed. Only the branch with the selected string is open at first. "Expand all" / "Collapse all" sits above the group.
+- Where there are several choices, each one's branch can be opened and closed. Only the branch with the selected string is open at first. Branches that are open stay open while the user moves within the conversation. "Expand all" / "Collapse all" sits above the group.
 - A closed branch shows its size, and what still needs approval: "+4 lines, 4 not approved".
 - An open branch starts with the spoken line. If the choice and the spoken line are the same Crowdin string, the spoken line has a "Same as choice string" chip. If they are two strings, each row selects its own.
 - A lone choice, and the choice that starts a topic, has no arrow. Its spoken line always shows below it, not indented.
@@ -56,16 +56,16 @@ A new **Dialogue** section in Crowdin's right panel shows the conversation aroun
 ### Labels and other cases
 
 - Above the rows: who the conversation is with and its topic, "Kurt starts this conversation", or what triggers the line (see "Naming the trigger").
-- Within the rows: "Marvin can answer", "After either answer", "Conversation ends", "Back to Kurt's other topics".
+- Within the rows: "Marvin can answer", "After either answer" ("After any answer" when there are more than two), "Conversation ends", "Back to Kurt's other topics".
 - **"Seemingly unused in-game"** when the line is only in a function named `…UNUSED…`, or in a dialogue function (`DIA_…`, `TRIA_…`) that nothing in the scripts starts, or on an epilogue slide (`FINALBOARD_…`) that nothing adds to the epilogue (19 slides).
-- "Trigger not found" when another kind of function has no known starting point. Only three lines are like this in the current game.
+- "Trigger not found" when another kind of function has no known starting point. 17 lines are like this in the current game; 14 of them follow a choice that the script takes away at once.
 - "Couldn't place this choice" for a `…_Choice` or `…_Description` string that matches nothing in the scripts. It is never called unused.
 - "Not in your game's scripts" for a spoken line's key (ending in voice and line numbers) that the installed game doesn't have. The game may be older or newer than Crowdin.
 - "Not part of a conversation" for item names, journal entries and similar strings.
 
 **(my call)** Cases the mockup doesn't show:
 
-- *Lines that replace each other.* In about one topic in six, the game says one line or another depending on earlier events. Listing them in a row would make one look like a reply to the other. They are grouped under "One of these, depending on the game", with "or" between them, and the conversation then continues below. Each one shows its condition above it when we can put it in words (see "Conditions"). All of them are always shown.
+- *Lines that replace each other.* In about one topic in six, the game says one line or another depending on earlier events. Listing them in a row would make one look like a reply to the other. They are grouped under "One of these, depending on the game", with "or" between them, indented one step, and the conversation then continues below. Each one shows its condition above it when we can put it in words (see "Conditions"). All of them are always shown.
 - *Choices within choices* indent one step per level, up to four levels. 90% of topics have at most one level.
 - *Returning menus*: when a branch leads back to choices already shown, it ends with "Back to the choices above" instead of repeating them.
 - *A string used in several places* (about 1,100 spoken lines, and shared choices such as "Teď nemám čas.") gets a "Place 1 of 16 ‹ ›" switcher in the header. Clicking such a line inside a conversation keeps that conversation open.
@@ -129,7 +129,7 @@ Measured on the installed Steam version and the live project, 22–23 December 2
 
 ### Crowdin
 
-- `POST /backend/phrases` with `file_id=all` and a key prefix as `query` returns every matching string in the project, 100 per page, in about 1 s. Each has its key, ID, file, English text, current Czech text (`top_suggestion_text`) and status (`is_fully_translated`, `is_fully_approved`). One request usually covers a conversation. `query` also finds strings by their Czech text.
+- `POST /backend/phrases` with `file_id=all` and a key prefix as `query` returns every matching string in the project, 100 per page, in about 1 s. Each has its key, ID, file, English text (HTML-escaped, unlike the Czech), current Czech text (`top_suggestion_text`) and status (`is_fully_translated`, `is_fully_approved`). One request covers 63% of the conversations, up to four cover 96%, and the largest needs 43 (at most four run at a time). `query` also finds strings by their Czech text, and with `search_strict` `1` only those whose whole text matches.
 - Polish can't be fetched that way: asking for Polish as the target language gives a 403. It takes one `all_languages` request per string, as the player does today (about 0.2 s each, eight at once in 0.5 s).
 - The request is form-encoded with the `X-Csrf-Token` (from the `csrf_token` cookie) and `X-Requested-With` headers. Fields: `project_id`, `target_language_id`, `file_id`, `filter` (`all`), `custom_filter`, `query`, `search_option`, `case_sensitive`, `search_full_match`, `search_strict`, `show_contextual_strings` (all `0`), `page` (from 1), `request` (`1`). Strings are in `data.phrases`.
 - `crowdin.phrases.buildPhrasesRequestParams()` returns the same fields for the list the user sees, with their filter and search. Sent with another `page`, it returns that page in the list's own order. `crowdin.phrases.go_page(n)` counts from 1, and `crowdin.plugins.open_file.changeFile(fileId)` takes the string's `file_id`.
@@ -176,6 +176,8 @@ Measured on the installed Steam version and the live project, 22–23 December 2
 | `dialogueView.js` (new) | Turns a conversation and its strings into the list of rows, labels, warnings and counts. Pure functions |
 | `dialogueUi.js` (new) | Draws the section in a shadow root and reports clicks |
 | `pageBridge.js` (new) | The only script running in the page's own world. Opens a file, goes to a list page, and reports the list's current filter and order |
+| `lineJump.js` (new) | Selects a string in Crowdin: opens its file and list page, then presses its row |
+| `dialogue.js` (new) | Runs the section: which conversation, loading, clicks and playback |
 | `crowdinPage.js` | Gains the right panel's selectors and the row press |
 | `main.js` | Connects them |
 
@@ -236,7 +238,7 @@ They were written from the scripts and the Czech lines, not from playing the gam
 4. Polish is loaded for visible rows only, at most four requests at a time.
 5. The warning needs Polish only where English matches and Czech doesn't, so only those pairs are requested for it.
 
-Results are kept in memory for the session. **(my call)** When the user moves to another string, the one they left is requested again, since that's the one they probably edited. The whole conversation is requested again if it's older than five minutes.
+Results are kept in memory for the session. **(my call)** When the user moves to another string, the one they left is requested again a moment later, since that's the one they probably edited. The whole conversation is requested again if it's older than five minutes.
 
 ### Linking a choice
 
@@ -246,7 +248,7 @@ In this order:
 2. `<branch function>_Choice`. For a topic's opening text: `<topic>_Description`, then `<topic>_Choice`.
 3. `<spoken line's name without its numbers>_Choice`.
 4. The branch's spoken line by Marvin with the same text **in the installed game**.
-5. Any `…_Choice` or `…_Description` string whose current Czech text is exactly the game's.
+5. Any `…_Choice` or `…_Description` string whose current Czech text is exactly the game's. If several match, only the selected one or one from the conversation's file counts.
 
 Otherwise the choice stays unlinked. Only rule 5 depends on Crowdin's Czech text, so editing a translation can break only those few links.
 
@@ -257,7 +259,7 @@ Otherwise the choice stays unlinked. Only rule 5 depends on Crowdin's Czech text
 3. If it isn't found, or step 2 fails, use Crowdin's String ID search in that file. The user's filter returns when they clear the search.
 4. If that fails too, show "Couldn't open this line" with a normal link to the string.
 
-A newer click cancels an older one. The extension never touches the translation box. Unsaved text is left to Crowdin, exactly as when the user clicks another string or file.
+Opening a file takes Crowdin about two seconds, a list page up to three. The clicked row is marked meanwhile, and the section ignores the strings Crowdin selects on the way. A newer click cancels an older one. The extension never touches the translation box. Unsaved text is left to Crowdin, exactly as when the user clicks another string or file.
 
 ### Playing
 

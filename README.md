@@ -17,6 +17,26 @@ The name after the time is who speaks the line; hover it to see the character's 
 
 On a shared line, click the voice switcher to pick another voice; hover a voice to see its actor and characters.
 
+## Dialogue
+
+The speech-bubbles icon in Crowdin's right panel opens the **Dialogue** section: the conversation around the selected
+string, with who speaks, what Marvin can answer, and where each answer leads.
+
+- **Click a line** to select it in Crowdin, even if it's in another file.
+- **▶** plays the line in Polish.
+- **EN, CS, PL** show or hide a language. The buttons beside them switch between columns, stacked texts and *Auto*
+  (columns when they fit).
+- The **mark on the right** is Crowdin's: a green check for approved, blue for translated, red for not translated.
+- A **choice** shows how many lines its branch has, and how many still need approval. Click the arrow to open it.
+- *Czech wording differs from the spoken line*: Marvin's choice and the line he then says are the same in English and
+  Polish, but not in Czech.
+- *Place 1 of 16*: the game uses the line in several conversations. The arrows switch between them.
+- *Seemingly unused in-game*: nothing in the game's scripts leads to this line. It's a strong hint, not proof, because
+  the scripts don't show everything the game does.
+
+The structure comes from your game's files, so it needs the setup below. The texts and marks come from Crowdin, so
+they're always current.
+
 Nothing is uploaded: the game files are only read, in your browser. The extension asks for no browser permissions.
 It works the same in Chrome, Edge, Brave, Opera and Firefox.
 
@@ -68,6 +88,11 @@ Don't need the voice? Click **Not now**; a small "Set up voice lines" link stays
 | Can't read the saved voice lines | The browser cleared its storage for crowdin.com: select the files again. |
 | Dialogue choice, not voiced / No recording for this line | Normal: not every string has a voice line. |
 | Polish text unavailable | Crowdin didn't return a Polish translation for this string. |
+| Couldn't load the texts (Dialogue) | Crowdin didn't answer. Click **Try again**. |
+| Couldn't open this line (Dialogue) | Open it with the link instead. |
+| The game's script file is missing (Dialogue) | Select *all* `.mod` files in the `Data` folder again. |
+| Not in your game's scripts (Dialogue) | Your game is older or newer than the strings in Crowdin. After a game update, select the files again. |
+| Not part of a conversation / Couldn't place this choice (Dialogue) | Normal: item names, journal entries and a few choices have no conversation to show. |
 
 **Start the setup over, or free the 2.5 GB:** in a Crowdin tab, open DevTools (F12) → Console, run this, then reload
 the page (clearing crowdin.com's site data in the browser does the same, but also signs you out of Crowdin):
@@ -79,7 +104,7 @@ const r = indexedDB.open('CoM_MOTD_Crowdin_PL_Injector'); r.onsuccess = () => r.
 ## Development
 
 Plain JavaScript, no build step, no dependencies. `npm test` runs the tests (Node 22); the tests in
-`tests/realGame.test.js` also run against a local Archolos install when one is found (set `COM_GAME_DIR` to point
+`tests/realGame.test.js` and `tests/realDialogue.test.js` also run against a local Archolos install when one is found (set `COM_GAME_DIR` to point
 at it). `scripts/package.ps1` builds `dist/CoM_MOTD_Crowdin_PL_Injector-<version>.zip`. To try unpublished changes
 in Firefox, load `manifest.json` from `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** (it's
 removed when Firefox closes). The design notes are in `docs/`.
