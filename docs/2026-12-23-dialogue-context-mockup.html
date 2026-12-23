@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dialogue context mockups</title>
+<meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+  --page:light-dark(#e4e4e2,#121314);--panel:light-dark(#fff,#212428);--ink:light-dark(#2b2d30,#e6e8eb);--muted:light-dark(#63676d,#a3a9b2);
+  --line:light-dark(#dcdddd,#3a3f47);--green:light-dark(#2f7d36,#7cc784);--accent:light-dark(#2f6fde,#6ea0ff);--on-accent:light-dark(#fff,#10131a);
+  --track:light-dark(#d5d9e0,#454b55);--soft:light-dark(#f4f5f5,#2a2e34);--hover:light-dark(#e9f0fd,#2c3648);--warn:light-dark(#8a5200,#f0b35a);--bar:light-dark(#1f3d24,#1b2a1e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 Roboto,"Segoe UI",Arial,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:start}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+header,main{max-width:1240px;margin:auto;padding-inline:max(16px,3vw)}
+header{padding-block:26px 14px}
+h1{font-size:34px;line-height:1.1;margin:0 0 8px;font-weight:700;letter-spacing:-.01em}
+header p{margin:0;max-width:66ch;color:var(--muted)}
+nav{position:sticky;top:0;z-index:5;background:var(--bar);color:#fff}
+nav div{max-width:1240px;margin:auto;padding:8px max(16px,3vw);display:flex;gap:6px;overflow-x:auto}
+nav button{flex:none;height:44px;padding:0 14px;border-radius:6px;font-size:15px;color:#dfe9e0}
+nav button:hover{background:#ffffff1c}
+nav button[aria-pressed=true]{background:#fff;color:#17301b;font-weight:500}
+section{padding-block:28px 6px}
+h2{font-size:21px;line-height:1.2;margin:0 0 6px;font-weight:700}
+.say{font-size:15px;color:var(--muted);margin:0 0 12px;max-width:78ch}
+footer{max-width:1240px;margin:auto;padding:20px max(16px,3vw) 48px;color:var(--muted);font-size:14px}
+
+/* ---- a cropped editor window ---- */
+.ed{background:var(--panel);border:1px solid var(--line);border-radius:4px;font-size:14px;line-height:1.45;display:grid;height:580px;overflow:hidden}
+#S{grid-template-columns:minmax(0,1fr) var(--w,min(672px,60%))}
+#N{grid-template-columns:minmax(0,310fr) minmax(0,560fr) var(--w,350px)}
+.ed>*{min-height:0}
+.cap{color:var(--green);font-size:12px;font-weight:500;letter-spacing:.05em}
+.cap.src{color:var(--muted);font-weight:400;margin-bottom:12px}
+.srcline{margin-bottom:10px}
+.pl{margin-bottom:4px}
+.player{display:flex;align-items:center;gap:10px;font-size:12px;margin-bottom:10px}
+.player i{font-style:normal;font-weight:700;font-size:10px;color:var(--muted)}
+.p{flex:none;width:24px;height:24px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:inline-grid;place-items:center}
+.p svg{width:16px;height:16px;fill:currentColor;display:block}
+.p:hover{filter:brightness(1.12)}
+.trk{flex:0 1 295px;min-width:40px;height:3px;border-radius:2px;background:var(--track)}
+.trk span{display:block;height:100%;border-radius:2px;background:var(--accent);width:0}
+.t{flex:none;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.key{margin:6px 0 14px;color:var(--muted);overflow-wrap:anywhere}
+.mid{padding:14px 14px 0;overflow:auto}
+.box{border-top:1px solid var(--line);margin-inline:-14px;padding:14px 14px 46px}
+.who{font-weight:500;margin-inline-end:5px}
+/* side-by-side rows, and the string list */
+.sbs,.strs{overflow-y:auto;position:relative}
+.sbs .top,.sbs .r{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;padding:9px 14px;border-bottom:1px solid var(--line)}
+.sbs .top{position:sticky;top:0;z-index:1;background:var(--panel);color:var(--muted);font-size:12px;letter-spacing:.05em}
+.sbs .r[aria-current],.strs button[aria-current]{background:var(--soft);box-shadow:inset 3px 0 var(--accent)}
+.sbs .key{margin:4px 0 0;font-size:12px}.sbs .srcline{margin-bottom:4px}.sbs .player{margin-bottom:4px}
+.sbs .r>button{display:block;width:100%}.sbs .r{padding-inline-start:33px}.sbs .r>.ok{position:absolute;margin:1px 0 0 -23px}
+.sbs .r:not([aria-current]):hover,.strs button:not([aria-current]):hover{background:var(--hover)}
+.strs button{display:grid;grid-template-columns:14px minmax(0,1fr);gap:0 9px;width:100%;padding:8px 14px 8px 10px;border-bottom:1px solid var(--line)}
+.strs [lang]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.strs [lang=cs]{grid-column:2;color:var(--muted);font-style:italic;font-size:13px}
+
+/* ---- the Dialogue section ---- */
+.dl{display:flex;flex-direction:column;background:var(--soft)}
+.side{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 65px;border-inline-start:1px solid var(--line);background:var(--soft)}
+.col{display:flex;flex-direction:column;min-height:0}.side .dl{flex:1;min-height:0}
+.grip{position:absolute;z-index:2;inset-block:0;inset-inline-start:-6px;width:11px;cursor:col-resize;touch-action:none}
+.grip:after{content:"";position:absolute;inset-block:0;inset-inline-start:4px;width:3px}
+.grip:focus-visible{outline:0}.grip:hover:after,.grip:active:after,.grip:focus-visible:after{background:var(--accent)}
+.bar{display:flex;align-items:center;gap:4px;min-height:48px;padding:8px 14px;font-size:12px;letter-spacing:.04em}
+.bar{gap:8px}.bar>span{margin-inline-end:auto}
+.sw{display:flex;border:1px solid var(--line);border-radius:5px;overflow:hidden}
+.sw button{font-size:11px;font-weight:500;line-height:20px;padding:0 8px;color:var(--muted)}
+.sw button:hover{background:var(--hover)}
+.sw svg{width:14px;height:20px;display:block;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}.sw button:has(svg){padding-inline:6px}
+.sw button[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
+.about{padding:0 14px 9px;font-size:13px;border-bottom:1px solid var(--line)}
+.un{color:var(--warn);font-weight:500}
+.raw{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.conv{overflow-y:auto;flex:1;padding:4px 0 14px;font-size:13.5px;line-height:1.4;position:relative}
+.row{position:relative;display:flex;align-items:flex-start;gap:9px;padding:6px 12px 6px 20px}
+.row:hover{background:var(--hover)}
+.row.in,.lab.in{padding-inline-start:42px}
+.row[aria-current]{background:var(--panel);box-shadow:inset 3px 0 var(--accent)}
+.row .p{width:18px;height:18px;margin-top:1px;background:var(--track);color:var(--ink)}
+.row .p svg{width:13px;height:13px}
+.row:hover .p,.row .p.on{background:var(--accent);color:var(--on-accent)}
+.go{flex:1 1 auto}
+.go .cs,.go .pol{display:block;color:var(--muted);font-size:12.5px}.go .cs{font-style:italic}
+.go .cell,.cols .go .cell{display:block}.go .cs.lead,.go .pol.lead{display:inline;color:inherit;font-size:inherit;font-style:normal}
+.lab{color:var(--muted);font-size:12px;padding:8px 12px 2px 20px;display:flex;justify-content:space-between;gap:12px}
+.ok{flex:none;width:14px;height:19px;display:grid;place-items:center;color:light-dark(#2f9a38,#6dc271)}
+.ok svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+.ok.no{color:light-dark(#3f78c4,#5b89c6)}.ok.no:after{content:"";width:9px;height:9px;border-radius:1.5px;background:currentColor}
+.lab button{color:var(--accent);padding:0 2px}.lab button:hover{text-decoration:underline}
+.tw{position:absolute;inset-block:0;inset-inline-start:0;width:20px;padding-top:8px;display:flex;justify-content:center;align-items:flex-start;color:var(--muted)}
+.tw:hover{color:var(--accent)}
+.tw svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.tw[aria-expanded=true] svg{transform:rotate(90deg)}
+.conv{container-type:inline-size}.cols .go{hyphens:auto;overflow-wrap:anywhere}
+/* languages in columns: every row's text starts at the same place */
+.hdr{display:none}
+.cols .hdr{display:grid;position:sticky;top:-4px;z-index:1;margin-top:-4px;padding:6px 35px 5px 69px;background:var(--soft);border-bottom:1px solid var(--line);font-size:10px;font-weight:700;color:var(--muted)}
+.cols .hdr,.cols .go{grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:0 14px}
+.cols .go{display:grid}.cols .go .cs,.cols .go .pol{color:inherit;font-size:inherit;font-style:normal}
+.cols .off{grid-column:1/-1}
+.cols .row,.cols .row.in{padding-inline-start:20px}
+.cols .row>.p,.cols .row>.ci{margin-inline-end:22px}.cols .row.in>.p{margin-inline:22px 0}
+.cols .row{border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
+.cols .prog{inset-inline-start:69px}
+@container(max-width:400px){.cols .hdr{padding-inline-start:55px}.cols .hdr,.cols .go{column-gap:8px}.cols .go{font-size:12.5px}.cols .row>.p,.cols .row>.ci{margin-inline-end:8px}.cols .row.in>.p{margin-inline:8px 0}.cols .prog{inset-inline-start:55px}.cols .chip{white-space:normal}}
+.ci{flex:none;width:18px;height:18px;margin-top:1px;color:var(--muted)}.ci svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block}
+.chip{display:inline-block;font-size:11px;font-weight:500;line-height:16px;padding:0 5px;margin-inline-end:4px;border:1px solid var(--line);border-radius:3px;color:var(--muted);white-space:nowrap}
+.off{display:block;color:var(--warn);font-size:12px;font-weight:500}
+.none{color:var(--muted);font-size:12px;margin-bottom:10px}
+.cond{color:var(--muted);font-size:12px}.nw{white-space:nowrap}
+.prog{position:absolute;inset-inline:40px 12px;bottom:0;height:2px;background:var(--accent);transform-origin:left;transform:scaleX(0)}
+.ic{border-inline-start:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:4px;padding-top:4px;background:var(--panel)}
+.ic span{width:44px;height:44px;display:grid;place-items:center;border-radius:4px;color:var(--muted)}
+.ic svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+.ic .on{color:var(--green);background:var(--track)}
+@media(max-width:900px){#S{grid-template-columns:minmax(0,1fr) var(--w,72%)}#N{grid-template-columns:minmax(0,1fr) var(--w,350px)}#N .strs{display:none}}
+@media(max-width:640px){#S,#N{grid-template-columns:minmax(0,1fr);height:auto}.grip{display:none}.sbs,.strs{max-height:300px}.mid{overflow:visible}.side{border:0;border-top:1px solid var(--line)}.conv{max-height:420px}.ic{gap:0}}
+@media(prefers-reduced-motion:no-preference){.row,.sbs .r,.strs button{transition:background .12s}}
+</style>
+</head>
+<body>
+<header>
+<h1>Dialogue context mockups</h1>
+<p>The Dialogue section in Crowdin's right panel. Click any line or choice to select it. The arrows open and close a choice's branch, and you can drag the panel's left edge. The lines are real, playback is only simulated.</p>
+</header>
+<nav aria-label="Examples"><div id="ex"></div></nav>
+<main>
+<section><h2>A. Side-by-side view</h2><p class="say">The marks on the right show Crowdin's own status: a green check for approved, a blue square for translated but not approved. The switch next to the languages picks columns, stacked, or Auto.</p><div class="ed" id="S"></div></section>
+<section><h2>B. Normal view</h2><p class="say">The same section and the same settings. Auto stacks the languages while the panel is narrow and uses columns once there's room.</p><div class="ed" id="N"></div></section>
+</main>
+<footer>Texts from the project's Crowdin files, order and conditions from the game's scripts, recording lengths from the voice files.</footer>
+<script>
+{
+const L = {
+ h1:["Marvin","DIA_Kurt_GQ001_AnyInformationJorn_15_31",4.6,"I've tried to get in before, but the guards won't let me in.","Už jsem se o to pokoušel, ale stráže mě jednoduše nechtěly pustit dovnitř.","Próbowałem już się tam dostać, ale strażnicy nie chcą mnie wpuścić do środka."],
+ h2:["Kurt","DIA_Kurt_GQ001_AnyInformationJorn_701_36",6.7,"I'd go with you, but I have to finish some formalities here. I have a small advice for you, though.","Rád bych s tebou vyrazil do města, ale mám tady ještě nějaký neodkladný záležitosti. Přesto ti ale dám jednu drobnou radu.","Poszedłbym z tobą, ale muszę załatwić tu jeszcze kilka formalności. Mam jednak dla ciebie małą radę."],
+ p1:["Kurt","DIA_Kurt_GQ001_AnyInformationJorn_NEW_701_01",2.7,"I don't know how to help you get into the city...","Nevím, jak ti pomoct dostat se do města...","Nie wiem, jak ci pomóc z wejściem do miasta..."],
+ p2:["Kurt","DIA_Kurt_GQ001_AnyInformationJorn_NEW_701_02",5.1,"...but I might be able to help you if you somehow got inside.","...ale možná bych ti mohl pomoct, kdyby ses tam nějak dostal.","..ale może mógłbym ci pomóc, gdybyś jakimś sposobem dostał się do środka."],
+ p3:["Marvin","DIA_Kurt_GQ001_AnyInformationJorn_NEW_15_03",1,"What do you mean?","Co tím myslíš?","Co masz na myśli?"],
+ p4:["Kurt","DIA_Kurt_GQ001_AnyInformationJorn_NEW_701_04",7.1,"The guards lock up anyone who enters the city illegally. A man named Wilbert deals with those who get caught.","Stráž zavře každého, kdo vstoupí do města nelegálně. Ty, kteří jsou chyceni, řeší muž jménem Wilbert.","Straż zamyka każdego, kto wszedł do miasta nielegalnie. Przyłapanymi zajmuje się niejaki Wilbert."],
+ p6:["Kurt","DIA_Kurt_GQ001_AnyInformationJorn_NEW_701_06",8,"As it happens, I helped him with a rather delicate matter a long time ago. It's time he repaid the favor.","Náhodou jsem mu už dost dávno pomohl s jednou dost choulostivou záležitostí. Je na čase, aby mi tu laskavost oplatil.","Tak się składa, że dawno temu mu pomogłem, z pewną dość delikatną sprawą. Czas, by spłacił mój dług."],
+ p7:["Kurt","DIA_Kurt_GQ001_AnyInformationJorn_NEW_701_07",4.7,"Get yourself caught inside the walls and tell him Kurt sends his regards.","Nech se mezi městskými hradbami chytit a vyřiď mu, že ho pozdravuje Kurt.","Daj się złapać za murami i powiedz mu, że Kurt przesyła pozdrowienia."],
+ p8:["Kurt","DIA_Kurt_GQ001_AnyInformationJorn_NEW_701_08",6.2,"If working for the king hasn't hardened his heart, he'll finally repay me and let you go.","Pokud mu práce ve službách krále nezatvrdila srdce, rozhodne se mi splatit dluh a nechá tě jít.","Jeśli serce mu nie zgorzkniało od pracy dla króla, to w końcu mi odpłaci i pozwoli ci odejść."],
+ h3:["Marvin","DIA_Kurt_GQ001_AnyInformationJorn_15_39",1.7,"I'll manage somehow.","Nějak si poradím.","Jakoś sobie poradzę."],
+ h4:["Kurt","DIA_Kurt_GQ001_AnyInformationJorn_701_40",5.7,"I know you can handle it. You're a smart boy. Just like your brother.","Věděl jsem, že si budeš vědět rady. Jsi bystrej kluk. Jako tvůj bratr.","Wiem, że sobie poradzisz. Sprytny z ciebie chłopak. Tak jak z twojego brata."],
+ p9:["Marvin","DIA_Kurt_GQ001_AnyInformationJorn_NEW_15_09",1.6,"Sounds dangerous.","To zní nebezpečně.","Brzmi niebezpiecznie."],
+ pa:["Marvin","DIA_Kurt_GQ001_AnyInformationJorn_NEW_15_10",2.9,"What guarantee do I have that he won't throw me straight behind bars?","Jakou mám záruku, že mě rovnou nehodí za mříže?","Jaką mam gwarancję, że nie wsadzi mnie od razu za kratki?"],
+ pb:["Kurt","DIA_Kurt_GQ001_AnyInformationJorn_NEW_701_11",7.5,"You're right, it's risky, but if everything else fails, what choice will you have?","Máš pravdu, je to riskantní, ale když všechno ostatní selže, jakou jinou možnost budeš mít?","Masz rację, jest to ryzykowne, ale jeśli inne sposoby zawiodą, to jakie będziesz miał wyjście?"],
+ pc:["Kurt","DIA_Kurt_GQ001_AnyInformationJorn_NEW_701_12",8.5,"You could try talking to Albyn. If you do an exemplary job for him, he may get you a pass into the city.","Promluv si s Albynem. Sfoukni pro něj nějakou prácičku a s největší pravděpodobností tě pak přes stráže dostane.","Możesz ewentualnie porozmawiać z Albynem. Jeśli będziesz dla niego przykładnie pracował, to może załatwi ci glejt do miasta."],
+ h5:["Kurt","DIA_Kurt_GQ001_AnyInformationJorn_701_41",4.2,"Don't lose faith, boy. Jorn will be found.","Hlavně neztrácej naději. Jorn se určitě najde.","Nie trać wiary, chłopcze. Jorn jeszcze się odnajdzie."],
+ h6:["Marvin","DIA_Kurt_GQ001_AnyInformationJorn_15_44",3.6,"If I manage to get into the city, how will I find you?","Jestli se mi podaří dostat do města, jak tě najdu?","Jeśli uda mi się dostać do miasta, jak cię odnajdę?"],
+ h7:["Kurt","DIA_Kurt_GQ001_AnyInformationJorn_701_45",10.2,"Visit the Siren's Wail. It's a tavern in the Harbor District. It's run by an old friend of mine. That's where you can stay, and that's where we'll meet.","Zajdi do hostince U Kvílející sirény v přístavní čtvrti. Vede to tam jedna moje známá. Můžeš tam zůstat, jak dlouho chceš, a přesně tam se taky sejdeme.","Odwiedź 'Syreni Lament'. To karczma w Dzielnicy Portowej. Prowadzi ją moja stara znajoma. Tam będziesz mógł się zatrzymać i tam się spotkamy."],
+ h8:["Marvin","DIA_Kurt_GQ001_AnyInformationJorn_15_46",3.8,"Is there anyone on the island who is NOT a good friend of yours?","Je snad na tomhle ostrově vůbec někdo, kdo NENÍ tvůj známý?","Jest na wyspie ktoś, kto NIE jest twoim dobrym znajomym?"],
+ h9:["Kurt","DIA_Kurt_GQ001_AnyInformationJorn_701_47",6.7,"Well, we're lucky that I have lived here almost my entire life. It's time to take advantage of those perks.","Máme štěstí, že jsem na tomhle ostrově strávil už hezkou řádku let. Teď je nejvyšší čas, abych toho pořádně využil.","Cóż, mamy szczęście, że mieszkam tu prawie całe życie. Pora wykorzystać te atuty."],
+ ha:["Marvin","DIA_Kurt_GQ001_AnyInformationJorn_15_52",0.9,"Take care.","Opatruj se.","Trzymaj się."],
+ k1:["","SVM_15_MARVIN_DONTHAVETIME",0,"I don't have time right now.","Teď nemám čas.","Nie mam teraz czasu."],
+ m1:["Marvin","DIA_MoleratGuard_01_What_Next_15_01",1.7,"Looks like it's not working.","Vypadá to, že to nefunguje.","Chyba nic z tego."],
+ m2:["Guard 1","DIA_MoleratGuard_01_What_Next_03_02",3.9,"So they really can't look up at the sky...","Takže oni se fakt nedokážou podívat směrem k nebi...","Czyli naprawdę nie potrafią spojrzeć w niebo..."],
+ m3:["Marvin","DIA_MoleratGuard_01_What_Next_15_03",0.9,"It moved!","Pohnul se!","Poruszył się!"],
+ m4:["Guard 1","DIA_MoleratGuard_01_What_Next_03_04",4.1,"Haha, so they can! Another step forward for science!","Haha, takže přece jen! Další krok vpřed pro vědu!","Haha, więc jednak! Kolejny krok dla nauki!"],
+ m5:["Guard 2","DIA_MoleratGuard_02_What_Next_03_05",3.9,"Careful, or some Mage might take you on as an apprentice.","Bacha, nebo si tě ještě nějaký mág vezme za svého učně.","Uważaj bo jeszcze jakiś Mag weźmie cię na praktyki."],
+ m6:["Guard 1","DIA_MoleratGuard_01_What_Next_03_06",2.5,"Right, now let's kill it.","Dobře, a teď ho zabijeme.","Dobra, a teraz go zabijmy."],
+ qw:["","DIA_MoleratGuard_01_What_Wait_Choice",0,"Molerats are an endangered species!","Krysokrti jsou ohrožený druh!","Kretoszczury to zagrożony gatunek!"],
+ w1:["Marvin","DIA_MoleratGuard_01_What_Wait_15_01",4,"You two do know molerats are an endangered species, right?","Víte vy dva, že krysokrti patří mezi ohrožené druhy, že ano?","Wy wiecie, że kretoszczury to zagrożony gatunek, prawda?"],
+ w2:["Guard 1","DIA_MoleratGuard_01_What_Wait_03_02",0.8,"What are you talking about?","O čem to mluvíš?","Co takiego?"],
+ w3:["Marvin","DIA_MoleratGuard_01_What_Wait_15_03",3,"And when was the last time you saw a young molerat?","A kdy naposledy jste viděli nějakého mladého krysokrta?","A kiedy ostatnio widziałeś młodego kretoszczura?"],
+ w4:["Guard 1","DIA_MoleratGuard_01_What_Wait_03_04",3,"Ehm... well...","Ehm... no...","Ehm... Ty no w sumie..."],
+ w5:["Marvin","DIA_MoleratGuard_01_What_Wait_15_05",3.2,"I know their meat is delicious, but let's leave this one alone.","Chápu, že jejich maso je výborné, ale nechte ho radši na pokoji.","Ja wiem, że ich mięso jest pyszne, ale zostawmy go."],
+ w6:["Marvin","DIA_MoleratGuard_01_What_Wait_15_06",5.4,"More molerats on the island means more chances for a decent meal, right?","Čím více krysokrtů bude na ostrově, tím více bude šancí na pořádné jídlo, ne?","Więcej kretoszczurów na wyspie to więcej okazji na porządny obiad, racja?"],
+ w7:["Guard 2","DIA_MoleratGuard_02_What_Wait_03_07",2.4,"Always a pleasure to hear someone talking sense.","Je radost slyšet někoho, kdo mluví rozumně.","Mądrego to aż miło posłuchać."],
+ w8:["Guard 2","DIA_MoleratGuard_02_What_Wait_03_08",3.2,"Come on, let's do something useful in town.","Pojď, jdeme dělat něco užitečného ve městě.","Chodź, zajmijmy się czymś pożytecznym w mieście."],
+ e1:["Marvin","DIA_MoleratGuard_01_What_Leave_15_01",1.9,"Leave that poor animal alone.","Nechte toho chudáka na pokoji.","Zostawcie to biedne zwierzę."],
+ e2:["Marvin","DIA_MoleratGuard_01_What_Leave_15_02",2,"You've tormented it enough.","Už jste ho potrápili dost.","Dość się nad nim poznęcaliście."],
+ e3:["Guard 1","DIA_MoleratGuard_01_What_Leave_03_03",3.2,"Oh, come on, it's just a stupid molerat.","Ale no tak, vždyť je to jen debilní krysokrt.","Oj daj spokój, to tylko głupi kretoszczur."],
+ e4:["Guard 2","DIA_MoleratGuard_02_What_Leave_03_04",5,"Exactly. You probably just want to keep its meat for yourself.","Přesně. Nejspíš si prostě to maso z něj chceš nechat pro sebe.","Właśnie, pewnie chcesz po prostu zgarnąć sobie mięso z niego dla siebie."],
+ e5:["Guard 1","DIA_MoleratGuard_01_What_Leave_03_05",1.4,"Not a chance.","Na to zapomeň.","Niedoczekanie twoje."],
+ qa:["","DIA_MoleratGuard_01_What_Attack_Choice",0,"Let's roast it! (Draw your weapon)","Opečme si ho! (Tasit zbraň)","Upieczmy go sobie! (Wyciągnij broń)"],
+ r1:["Marvin","DIA_MoleratGuard_01_What_Yeah_15_01",1.1,"Let's roast it!","Upečme si ho!","Upieczmy go sobie!"],
+ r2:["Guard 1","DIA_MoleratGuard_01_What_Yeah_03_02",2,"Now that's more like it!","To je moje řeč!","Ha! I to ja rozumiem!"],
+ s1:['Marvin','DIA_Kurt_SQ116_Start_15_01',2.5,'You said something about a proposal.','Psal jsi o nějakým návrhu.','Mówiłeś coś o jakiejś propozycji.'],
+ s2:['Kurt','DIA_Kurt_SQ116_Start_701_02',7.8,'Oh yes, as you may have noticed yourself, living in the city is quite expensive and I will need some gold.','Jo, máš pravdu. Jak sis asi všimnul, tak život ve městě je docela drahej, takže bych potřeboval nějaký další zlato.','A, tak, jak sam pewnie zauważyłeś, życie w mieście jest dość drogie i będę potrzebował trochę złota.'],
+ gi:['Marvin','DIA_Kurt_SQ116_Start_Give_15_01',1.5,'I can give you some of it.','Můžu ti nějaké zlato dát, jestli chceš.','Mogę ci go trochę dać.'],
+ al:['Marvin','DIA_Kurt_SQ116_Start_All_15_01',1.7,'We all want gold.','Všichni potřebujeme zlato.','Wszyscy potrzebujemy złota.'],
+ n1:['Kurt','DIA_Kurt_SQ116_Start_Next_701_01',3.1,"Relax, it's not your gold I'm after.",'V klidu, nemám na mysli to tvý.','Spokojnie, nie o twoje złoto mi chodzi.'],
+ n2:['Kurt','DIA_Kurt_SQ116_Start_Next_701_02',5.9,"Some time ago I worked on Valerio's vineyard, may Adanos give him relief.",'Před nějakou dobou jsem pracoval na Valeriově vinici, Adanosi dopřej mu věčnej klid.','Jakiś czas temu pracowałem na winnicy Valerio, niech Adanos da mu ukojenie.'],
+ n3:['Kurt','DIA_Kurt_SQ116_Start_Next_701_03',8.3,'I was hired by his son, Holdwig. As it usually happens, the payment is not made until the harvest has been counted.','Najal si mě jeho syn Holdwig. A jak bejvá zvykem, tak nikdo nedostane svou výplatu, dokud se celá úroda nesečte.','Zatrudnił mnie jego syn, Holdwig. Jak to zazwyczaj bywa, należność wypłacana jest dopiero po podliczeniu zbiorów.'],
+ n4:['Kurt','DIA_Kurt_SQ116_Start_Next_701_04',7.8,"Unfortunately, I haven't received any news from the vineyard in a while, and my savings are dwindling.",'Ale už je to docela dlouhá doba a z vinice se mi nikdo neozval. Moje zásoby zlata se začínají pomalu tenčit.','Niestety, od dłuższego czasu nie otrzymałem żadnej wiadomości z winnicy, a moje oszczędności się kurczą.'],
+ n5:['Kurt','DIA_Kurt_SQ116_Start_Next_701_05',6.3,"There's gold in there for a few weeks of my work, so I'd rather not send just anyone to get it.",'Dluží mi zlato za několik tejdnů práce, takže bych tam pro něj nechtěl poslat jen tak někoho.','Jest tam złoto za kilka tygodni mojej pracy, więc wolałbym nie wysyłać po nie byle kogo.'],
+ y1:['Marvin','DIA_Kurt_SQ116_Start_Yes_15_01',1.8,"I'll get your gold back.",'Postarám se o to, aby ti to zlato vyplatili.','Odzyskam twoje złoto.'],
+ y2:['Kurt','DIA_Kurt_SQ116_Start_Yes_701_02',8.7,"Great, Valerio's vineyard is just east of the tract that leads from Silbach into the city. You should have no problem finding it.",'Skvělý! Valeriova vinice leží východně od cesty, která odsud vede do Silbachu. Trefíš tam bez problémů.','Wspaniale, winnica Valerio jest na wschód od traktu, który prowadzi z Silbach do miasta. Nie powinieneś mieć problemu z jej odnalezieniem.'],
+ o1:['Marvin','DIA_Kurt_SQ116_Start_No_15_01',1.6,"I don't have time right now.",'Teď na to nemám čas.','Nie mam teraz czasu.'],
+ o2:['Kurt','DIA_Kurt_SQ116_Start_No_701_02',10.1,'I understand that you are giving all your attention to looking for your brother, but remember that I am your family too and I was the one who helped you when you arrived to the village.','Úplně chápu, že teďka ze všeho nejvíc řešíš, kde najdeš svýho bratra, ale pamatuj, že já jsem taky tvoje rodina. A to já ti pomohl, když jsi poprvý dorazil do vesnice.','Rozumiem, że poświęcasz całą uwagę na szukanie brata, ale pamiętaj, że ja też jestem twoją rodziną i to ja wam pomogłem, gdy dotarliście do wioski.'],
+ c1:['Roy','DIA_Yannick_Cutscene_03_01',5.6,"I tell you, he snatched someone's boat, took the crate under his arm, and that was all they saw of him!",'Říkám ti, že někomu ukradl loď, vzal bednu do podpaží, a to bylo vše, co z něj viděli!','Mówię ci, podpieprzył komuś łódkę, wziął skrzynię pod pachę i tyle go widzieli!'],
+ c2:['Roy','DIA_Yannick_Cutscene_03_02',2.8,'Fortunately, there was one more left...','Naštěstí ještě jedna zbejvá...','Na szczęście została jeszcze jedna...'],
+ c3:['Yannick','DIA_Yannick_Cutscene_03_03',4.7,"It doesn't matter. We have a much bigger problem now, and you know it.",'Na tom nezáleží. Teď máme mnohem větší problém a ty to víš.','To bez znaczenia. Mamy teraz dużo większy problem i to sam wiesz jaki.'],
+ c4:['Roy','DIA_Yannick_Cutscene_03_04',3.3,'We have to get rid of them somehow. Any ideas?','Musíme se jich nějak zbavit. Nějaké nápady?','Trzeba się ich jakoś pozbyć. Masz jakiś pomysł?'],
+ c5:['Yannick','DIA_Yannick_Cutscene_03_05',3.3,"I'll think of something. For now, stay out of sight.",'Něco vymyslím. Zatím se drž z dohledu.','Coś wymyślę. Na razie nie rzucaj się w oczy.'],
+ c6:['Roy','DIA_Yannick_Cutscene_03_06',1.2,"Wait, someone's coming...",'Počkej, někdo jde...','Czekaj, ktoś idzie...'],
+ c7:['Yannick','DIA_Yannick_Cutscene_03_07',1.1,"I'll take care of it.",'Postarám se o to.','Zajmę się tym.'],
+ b1:['Marvin','DIA_Marvin_CantSleepRightNow_15_00',1.6,'No time to sleep!','Není čas na spánek!','Nie czas na sen!'],
+ b2:['Marvin','DIA_Marvin_WrongBed_15_00',2.3,"I shouldn't be sleeping in this bed.",'V téhle posteli bych neměl spát.','Nie powinienem spać w tym łóżku.'],
+ u1:['Kurt','DIA_Kurt_GQ001_NoInformationJorn_701_01',1.6,'Are you coming back already?','To už jsi zpátky?','Już wracasz?']
+};
+const gold='only with 10+ gold', cut={note:'Cutscene, quest “Without a Trace”',raw:'GQ001_YannickSmalltalkCutscene'}, back='Back to Kurt’s other topics', bed={note:'Not in a conversation: Marvin says this when he uses a bed',raw:'SleepABit'};
+/* before / after: [line, condition]; bl, al: label over the group; start, end: text instead of a line */
+const G = {
+ s1:{start:'Marvin picks this topic with Kurt',raw:'needs quest “Gold rush” running and SQ116_KurtLetter_Read',a:[['s2']]},
+ s2:{b:[['s1']],al:'Marvin can answer',a:[['gi',gold],['al']]},
+ gi:{b:[['s2']],a:[['n1']],mine:gold}, al:{b:[['s2']],a:[['n1']]},
+ n1:{bl:'After either answer',b:[['gi',gold],['al']],a:[['n2']]},
+ n2:{b:[['n1']],a:[['n3']]}, n3:{b:[['n2']],a:[['n4']]}, n4:{b:[['n3']],a:[['n5']]},
+ n5:{b:[['n4']],al:'Marvin can answer',a:[['y1'],['o1']]},
+ y1:{b:[['n5']],a:[['y2']]}, y2:{b:[['y1']],end:back}, o1:{b:[['n5']],a:[['o2']]}, o2:{b:[['o1']],end:back},
+ c1:{...cut,a:[['c2']]}, c2:{...cut,b:[['c1']],a:[['c3']]}, c3:{...cut,b:[['c2']],a:[['c4']]}, c4:{...cut,b:[['c3']],a:[['c5']]}, c5:{...cut,b:[['c4']],a:[['c6']]}, c6:{...cut,b:[['c5']],a:[['c7']]}, c7:{...cut,b:[['c6']],end:'Cutscene ends'},
+ b1:{...bed,al:'Said there instead, at other times',a:[['b2']],alt:1}, b2:{...bed,al:'Said there instead, at other times',a:[['b1']],alt:1},
+ u1:{un:'Seemingly unused in-game',raw:'Only in a script function that nothing starts: DIA_Kurt_GQ001_Start_UNUSED'}
+};
+const EX=[['p8','Not all approved'],['qa','Choice text differs'],['n1','Reply to two answers'],['n5','Choices follow'],['s1','Start of a topic'],['c4','Cutscene'],['b1','Event remark'],['u1','Unused line']];
+/* A: whole conversations, in order. [line, indent, condition] or a label */
+const KURT={t:'Kurt, topic “You said something about a proposal.”',n:G.s1.raw,r:[['s1',0,'',1],['s2'],'Marvin can answer',['gi',0,gold,1],['al',0,'',1],'After either answer',['n1'],['n2'],['n3'],['n4'],['n5'],'Marvin can answer',['y1',0,'',1],['y2',1],['>'+back],['k1',0,'shared by 16 choices'],['o1',1],['o2',1],['>'+back]]};
+/* a choice with its own string -> the line Marvin says when it is picked */
+const SAYS={k1:'o1',qw:'w1',qa:'r1'};
+/* Crowdin's own status, as of today: translated but not approved. Everything else here is approved. */
+const TODO=new Set(['p1','p2','p3','p4','p6','p7','p8','p9','pa','pb','pc']);
+const CONV={j:{t:'Kurt asks what Marvin found out about Jorn',n:'DIA_Kurt_GQ001_AnyInformationJorn, its last part only',r:[['h1',0,'',1],['h2'],['p1'],['p2'],'Only one choice here',['p3',0,'',1],['p4'],['p6'],['p7'],['p8'],'Marvin can answer',['h3',0,'',1],['h4',1],['p9',0,'',1],['pa',1],['pb',1],['pc',1],'After either answer',['h5'],'Only one choice here',['h6',0,'',1],['h7'],['h8'],['h9'],['ha'],'Conversation ends']},m:{t:'Cutscene with the two guards and the molerat',n:'MoleratGuards_CutsceneChoices',r:[['m1'],['m2'],['m3'],['m4'],['m5'],['m6'],'Marvin can answer',['qw'],['w1',1],['w2',1],['w3',1],['w4',1],['w5',1],['w6',1],['w7',1],['w8',1],['>Conversation ends'],['e1',0,'',1],['e2',1],['e3',1],['e4',1],['e5',1],['>Conversation ends'],['qa'],['r1',1],['r2',1],['>Conversation ends']]},c:{t:cut.note,n:cut.raw,r:[['c1'],['c2'],['c3'],['c4'],['c5'],['c6'],['c7'],'Cutscene ends']},b:{t:bed.note,n:bed.raw,r:[['b1'],'Said there instead, at other times',['b2']]},u:{un:1,t:G.u1.un,n:G.u1.raw,r:[['u1']]}};
+/* a choice row (4th item 1) is followed by the same string as a spoken line (4th item 2); indented when there are several choices to compare */
+const isChoice=x=>typeof x!=='string'&&(x[3]===1||L[x[0]]&&!L[x[0]][2]);
+for(const v of [KURT,...Object.values(CONV)]){
+  const parts=[[]];for(const x of v.r){if(typeof x==='string')parts.push([]);parts[parts.length-1].push(x)}
+  v.r=parts.flatMap(g=>{const many=g.filter(isChoice).length>1?1:0;return g.flatMap(x=>x[3]===1&&typeof x!=='string'?[x,[x[0],many,'',2]]:[x])});
+}
+const show=[1,1,1], forced=new Map();
+let cur='p8', mode='auto', playing=null, timer=0;
+const $=i=>document.getElementById(i), LN=['EN','CS','PL'];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=s=>'0:'+String(Math.ceil(s)).padStart(2,'0');
+const PLAY='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5v11l9-5.5z"/></svg>', PAUSE='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 6h3v12h-3zm6 0h3v12h-3z"/></svg>';
+const tx=(id,l)=>`<span lang="${LN[l].toLowerCase()}">${esc(L[id][3+l])}</span>`;
+const play=id=>`<button class="p" data-play="${id}" aria-label="Play the Polish recording" title="Polish recording, ${fmt(L[id][2])}">${PLAY}</button>`;
+const cond=c=>c?` <span class="cond">(${esc(c)})</span>`:'';
+const who=id=>`<span class="who">${L[id][0]}:</span>`;
+const src=id=>`<div class="srcline" lang="en">${esc(L[id][3])}</div><div class="pl" lang="pl">${esc(L[id][5])}</div><div class="player"><i>PL</i><button class="p" data-play="${id}" data-main aria-label="Play">${PLAY}</button><span class="trk"><span></span></span><span class="t">0:00 / ${fmt(L[id][2])}</span><b class="who">${L[id][0]}</b></div>`;
+const rest=id=>`<div class="cap">CONTEXT</div><div class="key">${L[id][1]}</div><div class="box" lang="cs">${esc(L[id][4])}</div>`;
+const ICONS=['M4 5h16v11H9l-4 4v-4H4zM8 9h8M8 12h5','M4 5h16v14H4zM12 5v14M15 9h2M15 12h2','M6 4h13v13H6zM4 8v12h12','M12 5l1.8 4.7L18.500 11.500l-4.700 1.800L12 18l-1.800-4.700L5.500 11.500l4.700-1.800z','M4 5h16v14H4zM7 9h5M7 13h5M14 12l2 2 3-4','M6 3h8l4 4v14H6zM14 3v4h4M12 11v6','M12 7v5l3 2M4 12a8 8 0 1 0 2.500-5.800M4 4v4h4'];
+const DLG='M3 4h12v8H8l-3 3v-3H3zM18 9h3v8h-2v3l-3-3H10';
+const svg=d=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+d+'"/></svg>';
+const icons='<div class="ic" aria-hidden="true">'+ICONS.map(d=>'<span>'+svg(d)+'</span>').join('')+'<span class="on">'+svg(DLG)+'</span><span>'+svg('M12 6v12M6 12h12')+'</span></div>';
+const conv=()=>[KURT,...Object.values(CONV)].find(v=>v.r.some(r=>r[0]===cur));
+const file=id=>/^SVM/.test(L[id][1])?'svm':/Guard_02/.test(L[id][1])?'guard2':'';
+const plain=t=>t.replace(/\([^)]*\)/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const agree=(a,b,l)=>plain(L[a][3+l])===plain(L[b][3+l]);
+const off=id=>SAYS[id]&&agree(id,SAYS[id],0)&&agree(id,SAYS[id],2)&&!agree(id,SAYS[id],1);
+const CH='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v7a3 3 0 0 0 3 3h11M14 10l5 5-5 5"/></svg>';
+const source=id=>L[id][2]?src(id):`<div class="srcline" lang="en">${esc(L[id][3])}</div><div class="pl" lang="pl">${esc(L[id][5])}</div><div class="none">No recording: this is the text of a choice.</div>`;
+const ok=id=>`<span class="ok${TODO.has(id)?' no':''}" role="img" title="${TODO.has(id)?'Translated, not approved':'Approved'}" aria-label="${TODO.has(id)?'Translated, not approved':'Approved'}">${TODO.has(id)?'':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l5 5L20 7"/></svg>'}</span>`;
+const LAY=[['columns','Columns',svg('M5 4v16M12 4v16M19 4v16')],['stacked','Stacked',svg('M3 6h18M3 12h18M3 18h18')],['auto','Auto','Auto']];
+const here=id=>id===cur?' aria-current="true"':'';
+const CHEV='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+/* a choice's branch: everything indented under it */
+const branch=(r,i)=>{const kids=[];for(let j=i+1;j<r.length&&typeof r[j]!=='string'&&(r[j][1]||r[j][0][0]==='>');j++)kids.push(r[j]);return kids};
+const heads=v=>v.r.map((x,i)=>typeof x!=='string'&&!x[1]&&x[0][0]!=='>'?[x[0],branch(v.r,i)]:null).filter(x=>x&&x[1].length);
+const isOpen=([h,kids])=>forced.has(h)?forced.get(h):h===cur||kids.some(x=>x[0]===cur);
+const rowT=([id,ind,c,same],s,kids)=>{
+  if(id[0]==='>')return `<div class="lab in">${esc(id.slice(1))}</div>`;
+  const on=[0,1,2].filter(l=>s[l]), cls=['en','cs','pol'], ch=same===1||!L[id][2], op=kids.length&&isOpen([id,kids]), hid=kids.filter(x=>x[0][0]!=='>'), n=hid.length, un=hid.filter(x=>TODO.has(x[0])).length;
+  const twist=kids.length?`<button class="tw" data-tw="${id}" aria-expanded="${!!op}" aria-label="${op?'Close':'Open'} this branch">${CHEV}</button>`:'';
+  return `<div class="row${ind?' in':''}${ch?' ch':''}" data-r="${id}${same===2?'~':''}"${here(id)}>${twist}${ch?`<span class="ci">${CH}</span>`:play(id)}<button class="go" data-go="${id}">${on.map((l,i)=>i?`<span class="${cls[l]}">${tx(id,l)}</span>`:`<span class="cell">${ch?'<span class="chip">Choice</span>':who(id)} <span class="${cls[l]} lead">${tx(id,l)}</span>${cond(c)}${same===2?' <span class="chip" title="The choice and this spoken line are one string in Crowdin">Same as choice string</span>':''}${kids.length&&!op?` <span class="cond nw">+${n} ${n===1?'line':'lines'}${un?`, ${un} not approved`:''}</span>`:''}</span>`).join('')}${off(id)?'<span class="off">Czech wording differs from the spoken line</span>':''}</button>${ok(id)}<span class="prog"></span></div>`;
+};
+const group=(v,i)=>{let j=i+1;while(j<v.r.length&&typeof v.r[j]!=='string')j++;const ids=v.r.slice(i+1,j).map(x=>x[0]);return heads(v).filter(h=>ids.includes(h[0]))};
+const list=(v,s)=>{let out='';for(let i=0;i<v.r.length;i++){const x=v.r[i];
+  if(typeof x==='string'){const g=group(v,i),all=g.every(isOpen);out+=`<div class="lab" data-r="g${i}">${esc(x)}${g.length>1?`<button data-all="${i}">${all?'Collapse all':'Expand all'}</button>`:''}</div>`;continue}
+  const kids=x[1]||x[0][0]==='>'?[]:branch(v.r,i);out+=rowT(x,s,kids);if(kids.length){if(isOpen([x[0],kids]))out+=kids.map(k=>rowT(k,s,[])).join('');i+=kids.length}}return out};
+const dlg=k=>{const v=conv(),s=show,on=LN.filter((_,i)=>s[i]);return `<div class="dl" style="--n:${on.length}"><div class="bar"><span>DIALOGUE</span><div class="sw" role="group" aria-label="Layout">${LAY.map(([m,t,h])=>`<button data-lay="${m}" aria-pressed="${mode===m}" title="${m==='auto'?'Auto: columns when they fit':t}"${m==='auto'?'':` aria-label="${t}"`}>${h}</button>`).join('')}</div><div class="sw" role="group" aria-label="Languages shown">${LN.map((n,i)=>`<button data-tog="${i}" aria-pressed="${!!s[i]}">${n}</button>`).join('')}</div></div><div class="about"><div class="${v.un?'un':'who'}">${esc(v.t)}</div><div class="raw">${esc(v.n)}</div></div><div class="conv">${on.length>1?'<div class="hdr">'+on.map(n=>`<span>${n}</span>`).join('')+'</div>':''}${list(v,s)}</div></div>`};
+const side=k=>'<div class="side"><div class="grip" role="separator" aria-orientation="vertical" aria-label="Panel width" tabindex="0"></div><div class="col">'+dlg(k)+'</div>'+icons+'</div>';
+/* Auto: columns once each language gets a readable width */
+const fit=k=>{const d=$(k).querySelector('.dl');d.classList.toggle('cols',mode==='columns'||mode==='auto'&&d.offsetWidth>=440)};
+function width(k,w){const e=$(k);e.style.setProperty('--w',Math.round(Math.max(320,Math.min(w,e.clientWidth*(k==='N'?.66:.75))))+'px');fit(k)}
+const mid=()=>'<div class="mid"><div class="cap src">SOURCE STRING</div>'+source(cur)+rest(cur)+'</div>';
+const ids=()=>conv().r.filter(r=>typeof r!=='string'&&r[3]!==2&&r[0][0]!=='>'&&file(r[0])===file(cur)).map(r=>r[0]);
+const sbs=()=>'<div class="sbs"><div class="top"><span>SOURCE STRING</span><span>TRANSLATION</span></div>'+ids().map(id=>id===cur?`<div class="r" aria-current="true">${ok(id)}<div>${source(id)}<div class="key">${L[id][1]}</div></div><div>${tx(id,1)}</div></div>`:`<div class="r">${ok(id)}<button data-go="${id}">${tx(id,0)}<div class="key">${L[id][1]}</div></button><div>${tx(id,1)}</div></div>`).join('')+'</div>';
+const strs=()=>'<div class="strs">'+ids().map(id=>`<button data-go="${id}"${here(id)}>${ok(id)}${tx(id,0)}${tx(id,1)}</button>`).join('')+'</div>';
+const SCROLL='.conv,.sbs,.strs';
+/* keeps the row you clicked where it was, even when a branch above it closes */
+function put(k,html,anchor,follow){
+  const t=conv().t+file(cur), was=[...$(k).querySelectorAll(SCROLL)].map(e=>e.scrollTop), same=$(k).dataset.t===t;
+  const at=e=>e&&e.querySelector(`[data-r="${anchor}"]`), c0=$(k).querySelector('.conv'), a0=at(c0), gap=a0?a0.offsetTop-c0.scrollTop:null;
+  $(k).innerHTML=html; $(k).dataset.t=t; fit(k);
+  $(k).querySelectorAll(SCROLL).forEach((e,i)=>{
+    const isC=e.classList.contains('conv'), a=isC&&at(e); e.scrollTop=a&&gap!==null?a.offsetTop-gap:same?was[i]||0:0;
+    const r=(follow||!isC)&&e.querySelector('[aria-current]');
+    if(r&&(r.offsetTop<e.scrollTop+30||r.offsetTop+r.offsetHeight>e.scrollTop+e.clientHeight))e.scrollTop=r.offsetTop-e.clientHeight/3;
+  });
+}
+const FRAMES={S:()=>sbs()+side('S'),N:()=>strs()+mid()+side('N')};
+function draw(only,anchor=cur,follow=true){
+  stop();
+  $('ex').innerHTML=EX.map(([i,n])=>`<button data-go="${i}" aria-pressed="${i===cur}">${n}</button>`).join('');
+  for(const k in FRAMES)if(!only||only===k)put(k,FRAMES[k](),anchor,follow);
+}
+function stop(){cancelAnimationFrame(timer);if(playing){playing.classList.remove('on');playing.innerHTML=PLAY;bar(playing,0)}playing=null}
+function bar(b,f){const id=b.dataset.play,r=b.closest('.row');if(r)r.querySelector('.prog').style.transform=`scaleX(${f})`;else{const p=b.parentNode;p.querySelector('.trk span').style.width=f*100+'%';p.querySelector('.t').textContent='0:'+String(Math.floor(f*L[id][2])).padStart(2,'0')+' / '+fmt(L[id][2])}}
+document.addEventListener('click',e=>{
+  const p=e.target.closest('[data-play]'),go=e.target.closest('[data-go]'),o=e.target.closest('[data-tog]'),ed=e.target.closest('.ed'),tw=e.target.closest('[data-tw]'),all=e.target.closest('[data-all]'),ly=e.target.closest('[data-lay]');
+  if(p){const same=p===playing;stop();if(same)return;playing=p;p.classList.add('on');p.innerHTML=PAUSE;const t0=performance.now(),d=L[p.dataset.play][2]*1000;const step=t=>{const f=Math.min(1,Math.max(0,(t-t0)/d));if(f>=1)return stop();bar(p,f);timer=requestAnimationFrame(step)};timer=requestAnimationFrame(step)}
+  else if(go){
+    const at=ed&&ed.getBoundingClientRect().top, inNav=!ed; cur=go.dataset.go; const row=go.closest('.conv .row'), anchor=row?row.dataset.r:cur; if(inNav)forced.clear(); for(const h of heads(conv()))if(forced.get(h[0])===false&&(h[0]===cur||h[1].some(x=>x[0]===cur)))forced.delete(h[0]); draw(null,anchor);
+    if(inNav)$('ex').querySelector('[aria-pressed=true]').focus({preventScroll:true});
+    else{const f=ed.querySelector(`.conv [data-r="${anchor}"] .go`);if(f)f.focus({preventScroll:true});scrollBy(0,ed.getBoundingClientRect().top-at)}
+  }
+  else if(tw){const h=heads(conv()).find(x=>x[0]===tw.dataset.tw);forced.set(h[0],!isOpen(h));draw(null,h[0],false);ed.querySelector(`[data-tw="${h[0]}"]`).focus({preventScroll:true})}
+  else if(all){const g=group(conv(),+all.dataset.all),v=!g.every(isOpen);g.forEach(h=>forced.set(h[0],v));draw(null,'g'+all.dataset.all,false);ed.querySelector(`[data-all="${all.dataset.all}"]`).focus({preventScroll:true})}
+  else if(ly){mode=ly.dataset.lay;draw();ed.querySelector(`[data-lay="${mode}"]`).focus({preventScroll:true})}
+  else if(o){const s=show,i=+o.dataset.tog;s[i]=s[i]?0:1;if(!s.some(Boolean))s[i]=1;draw();ed.querySelector(`[data-tog="${i}"]`).focus({preventScroll:true})}
+});
+document.addEventListener('pointerdown',e=>{
+  const g=e.target.closest('.grip'); if(!g)return; e.preventDefault(); g.setPointerCapture(e.pointerId);
+  const k=g.closest('.ed').id, right=g.parentNode.getBoundingClientRect().right, move=m=>width(k,right-m.clientX);
+  g.addEventListener('pointermove',move); g.addEventListener('lostpointercapture',()=>g.removeEventListener('pointermove',move),{once:true});
+});
+document.addEventListener('keydown',e=>{const g=e.target.closest('.grip'),d={ArrowLeft:24,ArrowRight:-24}[e.key];if(!g||!d)return;e.preventDefault();width(g.closest('.ed').id,g.parentNode.offsetWidth+d)});
+addEventListener('resize',()=>Object.keys(FRAMES).forEach(fit));
+draw();
+}
+</script>
+</body>
+</html>
