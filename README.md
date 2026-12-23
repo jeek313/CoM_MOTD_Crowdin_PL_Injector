@@ -1,13 +1,16 @@
 # CoM_MOTD_Crowdin_PL_Injector
 
 A browser extension for translators of **The Chronicles of Myrtana: Archolos** on Crowdin. In the Crowdin editor
-(Comfortable and Side-by-Side views, translating and proofreading) it shows, right under the English source text:
+(Comfortable and Side-by-Side views, translating and proofreading) it shows:
 
 - the **Polish text** of the string, in the same font as the English, with the same glossary terms marked (hover them
   for Crowdin's glossary card);
 - a small **player for the Polish voice line**, read straight from your own game install: play/pause, a seek bar, the
   length, and **who speaks** the line. Lines shared by many characters (`SVM_…`) get a voice switcher; each voice
   lists its voice actor and characters, e.g. "Voice 18 · Cezary Zak: Měšťan, Ergo, Albyn, Kanálník".
+
+In the Comfortable view they're right under the English source text. In Side-by-Side every row has its own (see
+[Side-by-Side](#side-by-side)). A third part, [Dialogue](#dialogue), shows the whole conversation around a line.
 
 ![The Crowdin editor with the Polish text, the Polish voice-line player and the speaker (Marvin) marked under the English source string](docs/images/overview.png)
 
@@ -24,8 +27,16 @@ string, with who speaks, what Marvin can answer, and where each answer leads.
 
 - **Click a line** to select it in Crowdin, even if it's in another file.
 - **▶** plays the line in Polish.
-- **EN, CS, PL** show or hide a language. The buttons beside them switch between columns, stacked texts and *Auto*
-  (columns when they fit).
+- **Edit the Czech text** right there: click it to select the line and put the cursor in its text box. It always holds
+  the same text as Crowdin's own box. **Ctrl+Enter** or **Save** presses Crowdin's Save, so its checks, history and
+  permissions apply. If *Automatically move to next string* is on in Crowdin's settings, the next line of the
+  conversation opens after that.
+- **EN, CS, PL** show or hide a language; drag them, or the column headings, to change the order. The buttons beside
+  them switch between columns, stacked texts and *Auto* (columns when they fit).
+- **Names** are in the language of each column.
+- **100% · 96%** is how much of the conversation is translated and approved, counted by words as in Crowdin's Files tab.
+- **Previous Dialogue** and **Next Dialogue** at the bottom open the same character's other conversations. They aren't
+  there for scenes, for lines the game doesn't use, and for characters with a single conversation.
 - The **mark on the right** is Crowdin's: a green check for approved, blue for translated, red for not translated.
 - A **choice** shows how many lines its branch has, and how many still need approval. Click the arrow to open it.
 - *Czech wording differs from the spoken line*: Marvin's choice and the line he then says are the same in English and
@@ -38,6 +49,18 @@ string, with who speaks, what Marvin can answer, and where each answer leads.
 
 The structure comes from your game's files, so it needs the setup below. The texts and marks come from Crowdin, so
 they're always current.
+
+## Side-by-Side
+
+Every row shows the **Polish text** in a column of its own. Spoken lines also have a **▶** for the Polish recording,
+and **who speaks** in the language of each column. Playing doesn't select the row; a line along its bottom shows how
+much has been heard.
+
+- Drag the column headings to change the order of the languages. Esc cancels.
+- Lines shared by many voices have a small voice switcher under the Polish text.
+- A greyed ▶ means that the line has no recording. Texts that nobody says have no button.
+
+## Privacy
 
 Nothing is uploaded: the game files are only read, in your browser. The extension asks for no browser permissions.
 It works the same in Chrome, Edge, Brave, Opera and Firefox.
@@ -91,7 +114,11 @@ Don't need the voice? Click **Not now**; a small "Set up voice lines" link stays
 | Dialogue choice, not voiced / No recording for this line | Normal: not every string has a voice line. |
 | Polish text unavailable | Crowdin didn't return a Polish translation for this string. |
 | Couldn't load the texts (Dialogue) | Crowdin didn't answer. Click **Try again**. |
+| Crowdin is turning requests away for now (Dialogue) | Wait the time it says, then click **Try again**. |
 | Couldn't open this line (Dialogue) | Open it with the link instead. |
+| Several strings are selected in Crowdin… (Dialogue) | Crowdin's Save would save them all. Save there, or select only this string. |
+| Crowdin hasn't saved this yet… (Dialogue) | Crowdin has a question or found a problem. Its message is next to its own text box. |
+| Complete the setup first… (tooltip of ▶ in Side-by-Side) | Select any row: the setup shows there. |
 | The game's script file is missing (Dialogue) | Select *all* `.mod` files in the `Data` folder again. |
 | Not in your game's scripts (Dialogue) | Your game is older or newer than the strings in Crowdin. After a game update, select the files again. |
 | Not part of a conversation / Couldn't place this choice (Dialogue) | Normal: item names, journal entries and a few choices have no conversation to show. |
